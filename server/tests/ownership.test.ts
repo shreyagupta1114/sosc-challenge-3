@@ -1,0 +1,306 @@
+import { describe, expect, it } from 'vitest';
+import { calculateOwnership, isLockFile } from '../src/ownership.js';
+import type { Commit, FileChange } from '../src/parseGitLog.js';
+
+// Small helpers so each test reads like a short story:
+// who changed which file, and by how many lines.
+
+function change(path: string, added: number, deleted = 0, binary = false): FileChange {
+  return { path, added, deleted, binary };
+}
+
+function commit(author: string, ...files: FileChange[]): Commit {
+  return { hash: 'abc1234', author, date: '2024-01-01T10:00:00+00:00', files };
+}
+
+const ADA = 'Ada Lovelace';
+const GRACE = 'Grace Hopper';
+const ALAN = 'Alan Turing';
+
+describe('calculateOwnership', () => {
+  it('gives a file changed by one person a 100% share and flags it', () => {
+    const result = calculateOwnership(
+      ['src/app.ts'],
+      [commit(ADA, change('src/app.ts', 3, 1))],
+    );
+
+    expect(result).toEqual([
+      {
+        path: 'src/app.ts',
+        mainAuthor: ADA,
+        share: 1,
+        flagged: true,
+        otherAuthors: [],
+      },
+    ]);
+  });
+
+  it('splits the file by added + deleted lines and lists the other authors', () => {
+    // Ada: 6+1 and 4+1 = 12 lines. Grace: 5+1 = 6 lines. Alan: 2+0 = 2 lines. Total 20.
+    const result = calculateOwnership(
+      ['src/app.ts'],
+      [
+        commit(ADA, change('src/app.ts', 6, 1)),
+        commit(GRACE, change('src/app.ts', 5, 1)),
+        commit(ADA, change('src/app.ts', 4, 1)),
+        commit(ALAN, change('src/app.ts', 2, 0)),
+      ],
+    );
+
+    expect(result).toEqual([
+      {
+        path: 'src/app.ts',
+        mainAuthor: ADA,
+        share: 0.6,
+        flagged: false,
+        otherAuthors: [
+          { author: GRACE, share: 0.3 },
+          { author: ALAN, share: 0.1 },
+        ],
+      },
+    ]);
+  });
+
+  describe('the 80% flag', () => {
+    it('flags a file at exactly 80%', () => {
+      // Ada: 3 added + 5 deleted = 8; Grace: 1 added; Alan: 1 deleted. Total 10.
+      const result = calculateOwnership(
+        ['app.ts'],
+        [
+          commit(ADA, change('app.ts', 3, 5)),
+          commit(GRACE, change('app.ts', 1, 0)),
+          commit(ALAN, change('app.ts', 0, 1)),
+        ],
+      );
+
+      expect(result[0]).toEqual({
+        path: 'app.ts',
+        mainAuthor: ADA,
+        share: 0.8,
+        flagged: true,
+        otherAuthors: [
+          // Both have 10%, so alphabetical order decides.
+          { author: ALAN, share: 0.1 },
+          { author: GRACE, share: 0.1 },
+        ],
+      });
+    });
+
+    it('flags 40 out of 50 lines (exactly 80%)', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [commit(ADA, change('app.ts', 40)), commit(GRACE, change('app.ts', 10))],
+      );
+
+      expect(result[0].share).toBe(0.8);
+      expect(result[0].flagged).toBe(true);
+    });
+
+    it('does not flag a file just below 80% (79%)', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [commit(ADA, change('app.ts', 79)), commit(GRACE, change('app.ts', 21))],
+      );
+
+      expect(result[0].mainAuthor).toBe(ADA);
+      expect(result[0].share).toBe(0.79);
+      expect(result[0].flagged).toBe(false);
+    });
+
+    it('does not flag 79.9%, even though it would round up to 80%', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [commit(ADA, change('app.ts', 799)), commit(GRACE, change('app.ts', 201))],
+      );
+
+      expect(result[0].share).toBe(0.799);
+      expect(result[0].flagged).toBe(false);
+    });
+  });
+
+  describe('ties between authors', () => {
+    it('picks the alphabetically first author as main when shares are equal', () => {
+      // Grace is listed first in the history, but Ada wins the tie.
+      const result = calculateOwnership(
+        ['shared.ts'],
+        [commit(GRACE, change('shared.ts', 5)), commit(ADA, change('shared.ts', 5))],
+      );
+
+      expect(result[0]).toEqual({
+        path: 'shared.ts',
+        mainAuthor: ADA,
+        share: 0.5,
+        flagged: false,
+        otherAuthors: [{ author: GRACE, share: 0.5 }],
+      });
+    });
+
+    it('sorts other authors by share, then alphabetically on a tie', () => {
+      // Ada 6, Grace 2, Alan 2 -> 60%, 20%, 20%.
+      const result = calculateOwnership(
+        ['app.ts'],
+        [
+          commit(ADA, change('app.ts', 6)),
+          commit(GRACE, change('app.ts', 2)),
+          commit(ALAN, change('app.ts', 2)),
+        ],
+      );
+
+      expect(result[0].mainAuthor).toBe(ADA);
+      expect(result[0].otherAuthors).toEqual([
+        { author: ALAN, share: 0.2 },
+        { author: GRACE, share: 0.2 },
+      ]);
+    });
+  });
+
+  describe('files that are ignored', () => {
+    it('ignores files that no longer exist in the repo', () => {
+      const result = calculateOwnership(
+        ['kept.ts'],
+        [
+          commit(ADA, change('deleted.ts', 100)),
+          commit(GRACE, change('kept.ts', 2)),
+        ],
+      );
+
+      expect(result.map((file) => file.path)).toEqual(['kept.ts']);
+      expect(result[0].mainAuthor).toBe(GRACE);
+    });
+
+    it('ignores binary changes, but still counts text changes to the same path', () => {
+      const result = calculateOwnership(
+        ['data.bin', 'app.ts'],
+        [
+          commit(ADA, change('data.bin', 0, 0, true), change('app.ts', 2)),
+          commit(GRACE, change('data.bin', 4)),
+        ],
+      );
+
+      const binaryFile = result.find((file) => file.path === 'data.bin');
+      // Ada's binary commit did not count, so Grace owns 100% of data.bin.
+      expect(binaryFile).toEqual({
+        path: 'data.bin',
+        mainAuthor: GRACE,
+        share: 1,
+        flagged: true,
+        otherAuthors: [],
+      });
+      expect(result.find((file) => file.path === 'app.ts')?.mainAuthor).toBe(ADA);
+    });
+
+    it('ignores files with no counted lines (0 added and 0 deleted, or never changed)', () => {
+      const result = calculateOwnership(
+        ['kept.ts', 'empty.ts', 'never-touched.ts'],
+        [
+          commit(ADA, change('kept.ts', 1)),
+          commit(ADA, change('empty.ts', 0, 0)),
+          commit(GRACE, change('never-touched.ts', 0, 0)),
+        ],
+      );
+
+      expect(result.map((file) => file.path)).toEqual(['kept.ts']);
+    });
+
+    it('does not count commits that changed no files', () => {
+      const result = calculateOwnership(
+        ['kept.ts'],
+        [commit(ADA), commit(GRACE, change('kept.ts', 2))],
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0].mainAuthor).toBe(GRACE);
+    });
+
+    const lockNames = [
+      'package-lock.json',
+      'npm-shrinkwrap.json',
+      'yarn.lock',
+      'pnpm-lock.yaml',
+      'Gemfile.lock',
+      'Cargo.lock',
+      'composer.lock',
+      'poetry.lock',
+      'Pipfile.lock',
+      'go.sum',
+    ];
+
+    it('ignores every lock file, also inside subfolders', () => {
+      const files = [
+        'src/keep.ts',
+        ...lockNames,
+        ...lockNames.map((name) => `nested/folder/${name}`),
+      ];
+
+      const result = calculateOwnership(files, [
+        commit(ADA, change('src/keep.ts', 1), ...lockNames.map((name) => change(name, 500))),
+        commit(GRACE, ...lockNames.map((name) => change(`nested/folder/${name}`, 500))),
+      ]);
+
+      expect(result.map((file) => file.path)).toEqual(['src/keep.ts']);
+    });
+  });
+
+  it('sorts flagged files first, then by main share (highest first), then by path', () => {
+    const files = [
+      'full.ts',
+      'a-80.ts',
+      'm-80.ts',
+      'z-80.ts',
+      'unflagged-75.ts',
+      'a-half.ts',
+      'b-half.ts',
+    ];
+
+    const result = calculateOwnership(files, [
+      // full.ts: Ada 5/5 = 100% -> flagged
+      commit(ADA, change('full.ts', 5)),
+      // a-80.ts: Ada 8/10 = 80% -> flagged
+      commit(ADA, change('a-80.ts', 8)),
+      commit(GRACE, change('a-80.ts', 2)),
+      // m-80.ts: Grace 4/5 = 80% -> flagged
+      // z-80.ts: Grace 4/5 = 80% -> flagged
+      commit(GRACE, change('m-80.ts', 4), change('z-80.ts', 4)),
+      commit(ALAN, change('m-80.ts', 1)),
+      commit(ADA, change('z-80.ts', 1)),
+      // unflagged-75.ts: Ada 3/4 = 75% -> not flagged
+      commit(ADA, change('unflagged-75.ts', 3)),
+      commit(GRACE, change('unflagged-75.ts', 1)),
+      // a-half.ts and b-half.ts: Ada 1/2 = 50% each -> not flagged
+      commit(GRACE, change('a-half.ts', 1), change('b-half.ts', 1)),
+      commit(ADA, change('a-half.ts', 1), change('b-half.ts', 1)),
+    ]);
+
+    expect(result.map((file) => [file.path, file.mainAuthor, file.flagged])).toEqual([
+      ['full.ts', ADA, true],
+      ['a-80.ts', ADA, true],
+      ['m-80.ts', GRACE, true],
+      ['z-80.ts', GRACE, true],
+      ['unflagged-75.ts', ADA, false],
+      ['a-half.ts', ADA, false],
+      ['b-half.ts', ADA, false],
+    ]);
+  });
+});
+
+describe('isLockFile', () => {
+  it.each([
+    'package-lock.json',
+    'yarn.lock',
+    'Gemfile.lock',
+    'Cargo.lock',
+    'go.sum',
+    'web/package-lock.json',
+    'packages/app/pnpm-lock.yaml',
+    'YARN.LOCK',
+  ])('treats %s as a lock file', (filePath) => {
+    expect(isLockFile(filePath)).toBe(true);
+  });
+
+  it.each(['package.json', 'src/lock.ts', 'docs/go.sum.md', 'my-yarn.lock.txt', 'README.md'])(
+    'does not treat %s as a lock file',
+    (filePath) => {
+      expect(isLockFile(filePath)).toBe(false);
+    },
+  );
+});
