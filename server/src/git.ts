@@ -10,7 +10,12 @@ export const MAX_REPO_BYTES = 100 * 1024 * 1024; // 100 MB
 export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024; // 50 MB of text from one git command
 export const SIZE_CHECK_INTERVAL_MS = 250;
 
-export type GitErrorCode = 'REPO_NOT_FOUND' | 'REPO_TOO_LARGE' | 'NO_COMMITS' | 'GIT_FAILED';
+export type GitErrorCode =
+  | 'REPO_NOT_FOUND'
+  | 'REPO_TOO_LARGE'
+  | 'REPO_TIMEOUT'
+  | 'NO_COMMITS'
+  | 'GIT_FAILED';
 
 /**
  * An error whose message is safe to show to the user.
@@ -162,6 +167,11 @@ function formatDuration(ms: number): string {
   return ms >= 1000 ? `${Math.round(ms / 1000)} seconds` : `${ms} milliseconds`;
 }
 
+/** User-facing message for a git command that ran out of time. */
+function tooLongMessage(doing: string, timeoutMs: number): string {
+  return `${doing} took longer than ${formatDuration(timeoutMs)}, so this repository is probably too large.`;
+}
+
 export type ReadRepoHistoryOptions = {
   /** Replace the real git runner (used by tests). */
   startGit?: StartGit;
@@ -195,6 +205,9 @@ export async function readRepoHistory(
     // An empty repository has no HEAD commit. Check this before ls-tree,
     // because "ls-tree HEAD" would fail with a confusing error on it.
     const head = await startGit(['rev-parse', '--verify', 'HEAD'], { cwd: repoDir, timeoutMs }).result;
+    if (head.timedOut) {
+      throw new GitError('REPO_TIMEOUT', tooLongMessage('Checking the repository', timeoutMs));
+    }
     if (head.exitCode !== 0) {
       throw new GitError('NO_COMMITS', 'This repository has no commits yet.');
     }
@@ -205,6 +218,9 @@ export async function readRepoHistory(
       ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', '-z', 'HEAD'],
       { cwd: repoDir, timeoutMs },
     ).result;
+    if (tree.timedOut) {
+      throw new GitError('REPO_TIMEOUT', tooLongMessage('Listing the files', timeoutMs));
+    }
     if (tree.exitCode !== 0) {
       throw new GitError('GIT_FAILED', 'Could not list the files in this repository.');
     }
@@ -226,7 +242,7 @@ export async function readRepoHistory(
     ).result;
     if (log.exitCode !== 0) {
       if (log.timedOut) {
-        throw new GitError('REPO_TOO_LARGE', 'Reading the history took too long. This repository may be too large.');
+        throw new GitError('REPO_TIMEOUT', tooLongMessage('Reading the history', timeoutMs));
       }
       if (log.outputTooLarge) {
         throw new GitError('REPO_TOO_LARGE', 'This repository has too much history to process.');
@@ -300,10 +316,7 @@ async function cloneRepository(
 
   if (result.exitCode !== 0) {
     if (result.timedOut) {
-      throw new GitError(
-        'REPO_TOO_LARGE',
-        `Cloning took longer than ${formatDuration(timeoutMs)}, so this repository is probably too large.`,
-      );
+      throw new GitError('REPO_TIMEOUT', tooLongMessage('Cloning', timeoutMs));
     }
     if (result.outputTooLarge) {
       throw new GitError('REPO_TOO_LARGE', tooLargeMessage);

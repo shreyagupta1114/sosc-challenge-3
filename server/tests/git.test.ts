@@ -210,7 +210,7 @@ describe('readRepoHistory', () => {
       expect(existsSync(repoDir)).toBe(false);
     });
 
-    it('reports REPO_TOO_LARGE when the clone hits the 60 second timeout', async () => {
+    it('reports REPO_TIMEOUT (not REPO_TOO_LARGE) when the clone hits the 60 second timeout', async () => {
       const { startGit, calls } = createFakeGit(({ args }) => {
         if (args.includes('clone')) return { ...failed('', null), timedOut: true };
         throw new Error('no other command should run after a timed-out clone');
@@ -218,7 +218,7 @@ describe('readRepoHistory', () => {
 
       await expect(readRepoHistory(REPO_URL, { startGit })).rejects.toMatchObject({
         name: 'GitError',
-        code: 'REPO_TOO_LARGE',
+        code: 'REPO_TIMEOUT',
         message: expect.stringMatching(/took longer than 60 seconds/i),
       });
 
@@ -311,6 +311,25 @@ describe('readRepoHistory', () => {
       const repoDir = calls[0].args[calls[0].args.length - 1];
       expect(existsSync(repoDir)).toBe(false);
     });
+  });
+
+  it('reports REPO_TIMEOUT when reading the history runs out of time, and deletes the folder', async () => {
+    const { startGit, calls } = createFakeGit(({ args }) => {
+      if (args.includes('clone')) return ok('');
+      if (args.includes('rev-parse')) return ok('a1b2c3d\n');
+      if (args.includes('ls-tree')) return ok('README.md\0');
+      if (args.includes('log')) return { ...failed('', null), timedOut: true };
+      throw new Error(`unexpected command: ${args.join(' ')}`);
+    });
+
+    await expect(readRepoHistory(REPO_URL, { startGit })).rejects.toMatchObject({
+      name: 'GitError',
+      code: 'REPO_TIMEOUT',
+      message: expect.stringMatching(/reading the history took longer than 60 seconds/i),
+    });
+
+    const repoDir = calls[0].args[calls[0].args.length - 1];
+    expect(existsSync(repoDir)).toBe(false);
   });
 
   it('deletes the temporary folder when a later git command fails', async () => {
