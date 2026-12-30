@@ -3,48 +3,264 @@
 HandoverGit is a website for student clubs. Paste a public GitHub repository
 link, and it reads the project's Git history to show which files depend mostly
 on one person. That helps a club see where knowledge is concentrated before
-members graduate or hand over a project.
+members graduate or hand a project over.
 
-> This README is a work in progress and will be completed once all features are built.
+## The problem
+
+Student clubs run on code that is passed from one batch to the next. Usually
+nobody knows which parts of the project only one member has ever touched. When
+that member leaves, those files become hard to maintain. HandoverGit makes
+that risk visible: it lists each current file with counted text changes, with
+its main author, that author's share of all counted lines, and the other people
+who worked on it. Files where the main author has **80% or more** are flagged
+and listed first.
+
+## Features
+
+- Paste a link and click **Analyze**. Only links of the form
+  `https://github.com/owner/repo` are accepted (a trailing `/` and/or `.git`
+  are allowed).
+- The server clones the repository's **full history** into a unique temporary
+  folder, reads its file list and log, then always deletes the folder again,
+  whether the analysis succeeds or fails.
+- An ownership table with **file, main author, share, other authors**. Flagged
+  files are highlighted, get a "Flagged" badge, and are listed first.
+- A summary above the table: how many files are flagged out of the total, and
+  how many flagged files each main author has.
+- A **"Show only flagged files"** checkbox to filter the table.
+- Clear messages for: invalid link, repository not found or private, repository
+  too large, taking too long, no commits yet, and unexpected server errors.
+- Loading state while the repository is being analyzed.
+- Nothing is stored: there is no database and no accounts.
+
+## Built with
+
+React, TypeScript, Vite (client) · Node.js, Express, TypeScript (server) ·
+Vitest (tests). No database.
 
 ## Project structure
 
 ```
-handovergit/
-  client/   React + TypeScript + Vite (the website you see in the browser)
-  server/   Node.js + Express + TypeScript (clones the repo and does the maths)
+client/                        React + TypeScript + Vite
+  src/App.tsx                  form, loading/error states, summary, filter, table
+  src/api.ts                   calls POST /api/analyze, holds the result types
+  src/summary.ts               percentage display and flagged-file summary
+  tests/summary.test.ts
+
+server/                        Node.js + Express + TypeScript
+  src/index.ts                 starts the server on port 3001
+  src/app.ts                   routes: GET /api/health, POST /api/analyze, errors
+  src/githubUrl.ts             link validation
+  src/git.ts                   clone, file list, git log, limits, cleanup
+  src/parseGitLog.ts           raw log text -> commits and file changes
+  src/ownership.ts             per-file ownership, flagging and sorting
+  tests/                       Vitest tests for each piece
+
+README.md
+.gitignore
 ```
 
-There is no database. Everything is calculated fresh for each request.
+## Setup
 
-## Setup (current state: project setup)
+You need **Node.js 22.12 or newer** (Node 24 is recommended), npm, and **Git**
+installed and available as `git` in your terminal. (Vitest 5, used for the
+tests, requires Node 22.12+.)
 
-You need Node.js 20 or newer and Git installed.
+> Windows PowerShell: if `git --version` says it is not recognized, run
+> `$env:Path = "C:\Program Files\Git\cmd;$env:Path"` in that window first
+> (adjust the path if Git is installed somewhere else).
 
-**1. Start the server**
+**1. Start the server** (terminal 1):
 
-```
+```powershell
 cd server
 npm install
 npm run dev
 ```
 
-The server runs at http://localhost:3001. Open http://localhost:3001/api/health
-in a browser and you should see `{"status":"ok"}`.
+The API runs at http://localhost:3001. Opening http://localhost:3001/api/health
+should show `{"status":"ok"}`.
 
-**2. Start the client (in a second terminal)**
+**2. Start the website** (terminal 2):
 
-```
+```powershell
 cd client
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The page shows "HandoverGit" and "Server: online".
+Open http://localhost:5173. The Vite dev server forwards every `/api/...`
+request to the Express server on port 3001.
 
-**Run the server tests**
+**3. Use it:** paste a public repository link, for example
+`https://github.com/octocat/Hello-World`, and click **Analyze**. Cloning takes
+a few seconds depending on the repository's size.
 
-```
+### Tests and builds
+
+```powershell
 cd server
-npm test
+npm test          # link validation, git runner, log parser, ownership, API routes
+npm run typecheck
+
+cd ../client
+npm test          # percentage formatting and summary counting
+npm run build     # type-checks and builds the production site
 ```
+
+The server tests use a fake git runner and a fake `readRepoHistory`, so they
+need neither network access nor real cloning.
+
+### Configuration
+
+- Server port: set the `PORT` environment variable (default `3001`).
+- Limits live in `server/src/git.ts`: `CLONE_TIMEOUT_MS` (60 seconds),
+  `MAX_REPO_BYTES` (100 MB), `MAX_OUTPUT_BYTES` (50 MB of log text from a
+  single git command), `SIZE_CHECK_INTERVAL_MS` (250 ms).
+
+## How ownership is calculated
+
+1. **Validate the link** with `parseGitHubUrl`. The clone URL is then rebuilt
+   from the checked `owner` and `repo`, never from the raw pasted text.
+2. **Clone** with `git clone --no-checkout` so the full history is downloaded
+   but no project files are written to disk. Git is started with `execFile`
+   (never through a shell). `GIT_TERMINAL_PROMPT=0` and an empty
+   `credential.helper=` make missing or private repositories fail immediately
+   instead of waiting for a password. Git also runs with
+   `-c core.quotepath=false` so non-English file names come out as real
+   characters.
+3. **Limits while cloning:** a 60-second timeout, and every 250 ms the
+   temporary folder's size is measured. If it passes 100 MB the clone is
+   stopped right away. The final size is checked once more after cloning.
+4. **Empty repository check:** `git rev-parse --verify HEAD` runs before
+   anything else. If there is no HEAD commit, the answer is "This repository
+   has no commits yet."
+5. **Files that exist now:** `git ls-tree -r --name-only -z HEAD` lists the
+   files in the latest commit (works without a checkout; `-z` separates names
+   with NUL characters so unusual names stay intact).
+6. **History:** git runs
+   `git -c credential.helper= -c core.quotepath=false -c mailmap.blob=HEAD:.mailmap log --no-renames --numstat --use-mailmap --format="@%h|%aN|%aI"`.
+   `mailmap.blob=HEAD:.mailmap` applies the repository's own `.mailmap` file
+   even though nothing was checked out, so different spellings of the same
+   person can be merged.
+7. **Parse the log** into commits: hash, author, date, and one entry per file
+   with `added`, `deleted` and a `binary` flag. Commits by bot accounts (author
+   names ending in `[bot]`, such as `dependabot[bot]`) are skipped completely.
+8. **Count lines per author per file.** For every file that exists now:
+   - skip **binary** changes (git prints `-` instead of line counts),
+   - skip files that are **not in the current file list** (deleted files and
+     old paths),
+   - skip **lock files** (see below),
+   - skip changes with `added + deleted = 0`.
+   Each remaining change adds `added + deleted` to that author's total for
+   that file, summed over all their commits in the history.
+9. **Share and flag.** For each file with at least one counted line:
+   - `share = author's lines / all counted lines for the file`,
+   - the **main author** is the author with the most lines; if two tie, the
+     alphabetically first name wins,
+   - the file is **flagged** when the exact share is 0.8 or more. This is
+     checked with whole numbers (`main lines × 5 >= total lines × 4`), so
+     nothing is rounded first: 79.9% is not flagged, 80% is,
+   - **other authors** are everyone else, each with their own share.
+10. **Sort:** flagged files first, then higher main share first, then file path
+    A–Z. The browser keeps this order.
+11. **Temporary folder cleanup:** the `finally` block deletes the temporary
+    folder after success and after every kind of failure.
+
+**Lock files ignored** (in any folder, any letter case): `package-lock.json`,
+`npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `Gemfile.lock`,
+`Cargo.lock`, `composer.lock`, `poetry.lock`, `Pipfile.lock`, `go.sum`.
+
+**Displayed percentages are truncated, never rounded up.** A share of 0.799
+shows as `79.9%`; 0.7999 also shows as `79.9%`, never `80.0%`. Only the
+server's exact flag decides whether a row is flagged and highlighted.
+
+### Worked example
+
+History for `src/app.ts`: Ada added 6 and deleted 1 lines, then added 4 and
+deleted 1; Grace added 2 and deleted 0. Ada has 12 lines, Grace has 2, total
+14. Ada's share is 12 / 14 ≈ 0.857, and `12 × 5 = 60 ≥ 14 × 4 = 56`, so the
+file is flagged with Ada as main author and Grace (0.143) as the other author.
+A file changed only by one person has a share of 1 (100%) and is flagged.
+
+## API
+
+`POST /api/analyze` with body `{ "url": "https://github.com/owner/repo" }`.
+
+Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "otherAuthors": [{ "author", "share" }] } ] }`
+
+Errors always have the shape `{ "message": "..." }`:
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Invalid link, missing `url`, or request body is not valid JSON |
+| 404 | Repository not found (or private) |
+| 413 | Repository too large, or too much history output |
+| 422 | Repository has no commits yet |
+| 504 | Cloning or reading the history timed out |
+| 500 | Anything else (generic message; details are logged on the server only) |
+
+`GET /api/health` returns `{ "status": "ok" }`.
+
+## Limitations
+
+- **Public GitHub repositories only**, and only the **default branch**.
+  Private repositories are reported as "not found".
+- **Lines changed is a rough measure of knowledge.** An 80% share comes from
+  added + deleted line counts; it does not prove that one person understands
+  the file, and a big reformat or generated edit counts fully.
+- **Very small files can show 100% ownership.** A file where one person made
+  the only one or two line changes gets a 100% share and is flagged. Treat
+  flagged files with very few counted lines with judgment.
+- **One person using two names or emails may be counted twice.** If a
+  repository has a `.mailmap` file that maps those identities together, it is
+  applied; otherwise they appear as separate authors. The reverse also
+  happens: a shared or role account (for example one club laptop) is treated
+  as one person.
+- **Renames are not followed** (`--no-renames`). A renamed file counts as if
+  the whole new path was added by whoever renamed it, and history from the old
+  path is not credited.
+- **Binary files are ignored**, and deleted files and old paths never appear
+  because only files existing in the latest commit are shown. Merge commits
+  that git shows no file changes for contribute nothing.
+- **Only the listed lock files are ignored.** Other generated files (build
+  output, minified bundles, snapshots) still count if they are committed.
+- **Bots are skipped only by name.** Authors whose name ends in `[bot]` are
+  ignored; other automation accounts are not detected.
+- **Size and time limits:** cloning is stopped past 100 MB, each git command
+  times out after 60 seconds, and a single git command may return at most
+  50 MB of text. Larger or slower repositories get a clear error instead of a
+  result.
+- **Every analysis does real work:** the repository is cloned fresh, so a run
+  takes a few seconds and temporarily uses bandwidth and disk space on the
+  server. Nothing is cached; a public repository can change between runs.
+- **Displayed percentages are truncated** to one decimal place, so a flagged
+  file at 80.001% shows as `80.0%` and an unflagged one at 79.99% shows as
+  `79.9%`.
+- **No accounts, saved results, previous-run history, exports or branch
+  selection.** The tool only shows the table for the link you just analyzed.
+
+## Existing tools
+
+HandoverGit is a small learning project, not the first tool to look at
+ownership in Git history. Two established options:
+
+- **[CodeScene](https://codescene.com)** — a commercial behavioral code
+  analysis platform. Its
+  [knowledge distribution](https://codescene.io/docs/guides/social/knowledge-distribution.html)
+  features use the history of each file to build knowledge maps, flag
+  "knowledge islands" (code written mostly by one developer) and point out
+  key-person risks such as knowledge islands in complex hotspots. It also
+  analyses hotspots, code health and team-level coordination, so it does much
+  more than HandoverGit.
+- **[git-truck](https://github.com/git-truck/git-truck)** (docs:
+  <https://git-truck.github.io/git-truck/docs>) — a free, open-source tool that
+  runs locally on your own machine (`npx git-truck` inside a repository). It
+  opens an interactive visualization of the repository where files can be
+  sized (for example by file size or number of commits) and coloured (for
+  example by line changes or top author), so you can explore structure,
+  activity and authorship over time.
+
+HandoverGit's narrower aim: a simple web app for student clubs where anyone
+can paste a public repository link and immediately get one plain, sorted table
+of files that depend mostly on one person, with no account or database.

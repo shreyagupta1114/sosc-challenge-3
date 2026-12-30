@@ -1,28 +1,169 @@
-import { useEffect, useState } from 'react';
-
-type ServerStatus = 'checking' | 'online' | 'offline';
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { analyzeRepository } from './api';
+import type { FileOwnership } from './api';
+import { formatShare, summarizeFlagged } from './summary';
 
 export default function App() {
-  const [status, setStatus] = useState<ServerStatus>('checking');
+  const [url, setUrl] = useState('');
+  const [files, setFiles] = useState<FileOwnership[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
 
-  // Ask the server if it is alive as soon as the page opens.
-  useEffect(() => {
-    fetch('/api/health')
-      .then((response) => {
-        if (!response.ok) throw new Error('Server responded with an error');
-        return response.json();
-      })
-      .then(() => setStatus('online'))
-      .catch(() => setStatus('offline'));
-  }, []);
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    setFiles(null);
+
+    try {
+      const rows = await analyzeRepository(url);
+      setFiles(rows);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const summary = files === null ? null : summarizeFlagged(files);
+  // The server already sorted the rows (flagged first, then share, then path).
+  // Filtering keeps that order, so we never sort here.
+  const visibleFiles =
+    files === null ? [] : onlyFlagged ? files.filter((file) => file.flagged) : files;
 
   return (
     <main className="page">
-      <h1>HandoverGit</h1>
-      <p>Find out which files in a project depend mostly on one person.</p>
-      <p className={`status status-${status}`}>
-        Server: {status === 'checking' ? 'checking…' : status}
-      </p>
+      <header className="page-header">
+        <h1>HandoverGit</h1>
+        <p className="tagline">
+          Paste a public GitHub repository link to see which files depend mostly on one person.
+        </p>
+      </header>
+
+      <form className="analyze-form" onSubmit={handleSubmit}>
+        <label htmlFor="repo-url">GitHub repository link</label>
+        <div className="form-row">
+          <input
+            id="repo-url"
+            type="text"
+            inputMode="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://github.com/owner/repo"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" disabled={loading}>
+            {loading ? 'Analyzing…' : 'Analyze'}
+          </button>
+        </div>
+      </form>
+
+      {loading && (
+        <p className="notice loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          Analyzing the repository… this can take a few seconds.
+        </p>
+      )}
+
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {files !== null && summary !== null && (
+        <section className="results" aria-label="Ownership results">
+          {files.length === 0 ? (
+            <p className="notice empty">
+              No files to display. This repository has no files with counted text changes
+              (lock files, binary files and deleted files are ignored).
+            </p>
+          ) : (
+            <>
+              <div className="summary">
+                <p className="summary-line">
+                  <strong>{summary.flagged}</strong> of <strong>{summary.total}</strong>{' '}
+                  {summary.total === 1 ? 'file' : 'files'} flagged — mostly owned by one person (80%
+                  or more of counted lines).
+                </p>
+                {summary.byAuthor.length > 0 && (
+                  <div className="author-summary">
+                    <span className="author-summary-label">Flagged files by main author:</span>
+                    <ul className="author-counts">
+                      {summary.byAuthor.map(({ author, count }) => (
+                        <li key={author}>
+                          {author} <span className="count">{count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <label className="filter">
+                <input
+                  type="checkbox"
+                  checked={onlyFlagged}
+                  onChange={(event) => setOnlyFlagged(event.target.checked)}
+                />
+                Show only flagged files
+              </label>
+
+              {visibleFiles.length === 0 ? (
+                <p className="notice empty">
+                  No flagged files to display. Untick “Show only flagged files” to see all files.
+                </p>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <caption>
+                      Flagged files are listed first, then by main share (highest first), then by
+                      path.
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">File</th>
+                        <th scope="col">Main author</th>
+                        <th scope="col">Share</th>
+                        <th scope="col">Other authors</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleFiles.map((file) => (
+                        <tr key={file.path} className={file.flagged ? 'flagged' : undefined}>
+                          <td>
+                            <span className="file-path">{file.path}</span>
+                            {file.flagged && <span className="badge">Flagged</span>}
+                          </td>
+                          <td>{file.mainAuthor}</td>
+                          <td className="share-cell">{formatShare(file.share)}</td>
+                          <td>
+                            {file.otherAuthors.length === 0 ? (
+                              <span className="muted">No one else</span>
+                            ) : (
+                              <ul className="other-authors">
+                                {file.otherAuthors.map((other) => (
+                                  <li key={other.author}>
+                                    {other.author}{' '}
+                                    <span className="muted">({formatShare(other.share)})</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
     </main>
   );
 }
