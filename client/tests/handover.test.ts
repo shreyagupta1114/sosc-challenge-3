@@ -5,6 +5,7 @@ import {
   handoverFiles,
   handoverReason,
   mainAuthors,
+  successorReason,
 } from '../src/handover';
 
 function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnership {
@@ -14,6 +15,7 @@ function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnersh
     flagged: true,
     commitCount: 1,
     otherAuthors: [],
+    successor: null,
     ...overrides,
   };
 }
@@ -147,5 +149,59 @@ describe('commitCountLabel', () => {
     [17, '17 commits'],
   ])('shows %i as "%s"', (count, expected) => {
     expect(commitCountLabel(count)).toBe(expected);
+  });
+});
+
+describe('successorReason', () => {
+  it('explains a suggestion from the same file', () => {
+    const entry = file({
+      path: 'src/app.ts',
+      successor: { author: 'Grace Hopper', source: 'file', changedLines: 12 },
+    });
+
+    expect(successorReason(entry)).toBe(
+      'Grace Hopper changed the most lines in this file among the other authors (12 counted lines).',
+    );
+  });
+
+  it('uses the singular "line" when the suggestion changed one line', () => {
+    const entry = file({
+      path: 'src/app.ts',
+      successor: { author: 'Grace Hopper', source: 'file', changedLines: 1 },
+    });
+
+    expect(successorReason(entry)).toBe(
+      'Grace Hopper changed the most lines in this file among the other authors (1 counted line).',
+    );
+  });
+
+  it('explains a same-folder fallback with the folder name', () => {
+    const entry = file({
+      path: 'src/ui/Button.tsx',
+      successor: { author: 'Grace Hopper', source: 'folder', changedLines: 8 },
+    });
+
+    expect(successorReason(entry)).toBe(
+      'No other author changed this file; Grace Hopper changed the most lines in src/ui among the other authors (8 counted lines).',
+    );
+  });
+
+  it('says "the root folder" for root-level files', () => {
+    const entry = file({
+      path: 'README.md',
+      successor: { author: 'Grace Hopper', source: 'folder', changedLines: 3 },
+    });
+
+    expect(successorReason(entry)).toBe(
+      'No other author changed this file; Grace Hopper changed the most lines in the root folder among the other authors (3 counted lines).',
+    );
+  });
+
+  it('explains why there is no clear successor', () => {
+    const entry = file({ path: 'src/app.ts', successor: null });
+
+    expect(successorReason(entry)).toBe(
+      'No other author changed this file or any other counted file in the same folder.',
+    );
   });
 });

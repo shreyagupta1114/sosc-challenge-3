@@ -9,6 +9,14 @@ export type AuthorShare = {
   share: number;
 };
 
+export type Successor = {
+  author: string;
+  /** "file" = picked from this file; "folder" = same-folder fallback (not subfolders). */
+  source: 'file' | 'folder';
+  /** Counted lines the author changed: in this file, or across the same folder. */
+  changedLines: number;
+};
+
 export type FileOwnership = {
   path: string;
   mainAuthor: string;
@@ -19,6 +27,8 @@ export type FileOwnership = {
   /** How many commits changed this file with counted lines (all authors). */
   commitCount: number;
   otherAuthors: AuthorShare[];
+  /** Suggested person to take over, or null when there is no clear successor. */
+  successor: Successor | null;
 };
 
 export class ApiError extends Error {

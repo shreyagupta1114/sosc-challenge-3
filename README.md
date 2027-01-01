@@ -29,7 +29,8 @@ and listed first.
   how many flagged files each main author has.
 - A **"What if this person leaves?"** panel: pick a main author to see only
   flagged files where that person is the main author, ranked by how many
-  commits changed each file (most first), with a short reason for each file.
+  commits changed each file (most first), with a short reason and a suggested
+  successor for each file (or "No clear successor").
 - A **"Show only flagged files"** checkbox to filter the table.
 - Clear messages for: invalid link, repository not found or private, repository
   too large, taking too long, no commits yet, and unexpected server errors.
@@ -48,7 +49,7 @@ client/                        React + TypeScript + Vite
   src/App.tsx                  form, loading/error states, summary, filter, table
   src/api.ts                   calls POST /api/analyze, holds the result types
   src/summary.ts               percentage display and flagged-file summary
-  src/handover.ts              authors, handover ranking and handover reasons
+  src/handover.ts              authors, handover ranking, reasons and successor reasons
   tests/summary.test.ts
   tests/handover.test.ts
 
@@ -109,7 +110,7 @@ npm test          # link validation, git runner, log parser, ownership, API rout
 npm run typecheck
 
 cd ../client
-npm test          # percentage formatting, summary counting, handover ranking
+npm test          # percentage formatting, summary, handover ranking and successors
 npm run build     # type-checks and builds the production site
 ```
 
@@ -191,6 +192,25 @@ keep the server's order (higher share first, then path A–Z). Each entry shows
 the number of commits and a short reason: `Main author of 80.0% of counted
 lines.` The main table is not re-sorted and still keeps the server's order.
 
+**Suggested successors.** Every entry in that handover list also suggests who
+could take the file over:
+
+- **From the same file first.** The pick is the other author with the most
+  changed lines in the file. Other authors are already ordered by changed lines
+  (ties A–Z), so this is simply the first one.
+- **Otherwise, from the same folder (not subfolders).** If nobody else changed
+  the file, the tool adds up each author's counted changed lines across the
+  counted files directly in that folder and picks the author with the most
+  lines, other than the leaving main author. Ties go A–Z. Files in subfolders
+  and other folders do not count; for a file in the repository root, only other
+  root files count.
+- **Otherwise, no guess.** If nobody else changed a counted file in that folder
+  either, the page shows `No clear successor`.
+
+The leaving main author is never suggested as their own successor. A one-line
+reason under each suggestion says whether the pick came from the file or the
+folder fallback and how many counted lines that person changed.
+
 ### Worked example
 
 History for `src/app.ts`: Ada added 6 and deleted 1 lines, then added 4 and
@@ -203,7 +223,11 @@ A file changed only by one person has a share of 1 (100%) and is flagged.
 
 `POST /api/analyze` with body `{ "url": "https://github.com/owner/repo" }`.
 
-Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "commitCount", "otherAuthors": [{ "author", "share" }] } ] }`
+Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "commitCount", "otherAuthors": [{ "author", "share" }], "successor": { "author", "source": "file" | "folder", "changedLines" } | null } ] }`
+
+`successor` is `null` when there is no clear successor. `source` is `"file"`
+when the suggestion comes from the file itself, and `"folder"` when it comes
+from the same-folder fallback.
 
 Errors always have the shape `{ "message": "..." }`:
 
@@ -234,6 +258,11 @@ Errors always have the shape `{ "message": "..." }`:
 - **Very small files can show 100% ownership.** A file where one person made
   the only one or two line changes gets a 100% share and is flagged. Treat
   flagged files with very few counted lines with judgment.
+- **Suggested successors are only a hint.** They come from counted changed
+  lines in current files, not from who is still active, willing, or knows the
+  code outside Git. The folder fallback checks only the same folder directly
+  (not subfolders; root files only check other root files), ties go A–Z, and
+  the leaving main author is never suggested.
 - **One person using two names or emails may be counted twice.** If a
   repository has a `.mailmap` file that maps those identities together, it is
   applied; otherwise they appear as separate authors. The reverse also

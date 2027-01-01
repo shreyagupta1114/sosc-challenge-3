@@ -105,6 +105,7 @@ describe('POST /api/analyze', () => {
           flagged: true,
           commitCount: 2, // Ada's commit and Grace's commit; the bot commit is skipped
           otherAuthors: [{ author: 'Grace Hopper', share: 0.2 }],
+          successor: { author: 'Grace Hopper', source: 'file', changedLines: 1 },
         },
       ],
     });

@@ -32,6 +32,7 @@ describe('calculateOwnership', () => {
         flagged: true,
         commitCount: 1,
         otherAuthors: [],
+        successor: null,
       },
     ]);
   });
@@ -59,6 +60,8 @@ describe('calculateOwnership', () => {
           { author: GRACE, share: 0.3 },
           { author: ALAN, share: 0.1 },
         ],
+        // Grace has the most lines among the other authors (6 vs Alan's 2).
+        successor: { author: GRACE, source: 'file', changedLines: 6 },
       },
     ]);
   });
@@ -86,6 +89,8 @@ describe('calculateOwnership', () => {
           { author: ALAN, share: 0.1 },
           { author: GRACE, share: 0.1 },
         ],
+        // Tie between the other authors (1 line each) also goes A-Z.
+        successor: { author: ALAN, source: 'file', changedLines: 1 },
       });
     });
 
@@ -136,6 +141,7 @@ describe('calculateOwnership', () => {
         flagged: false,
         commitCount: 2,
         otherAuthors: [{ author: GRACE, share: 0.5 }],
+        successor: { author: GRACE, source: 'file', changedLines: 5 },
       });
     });
 
@@ -223,6 +229,97 @@ describe('calculateOwnership', () => {
     });
   });
 
+  describe('suggested successors', () => {
+    it('picks the other author with the most changed lines in the file', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [
+          // Grace commits first, but Alan ends up with more changed lines.
+          commit(GRACE, change('app.ts', 4)),
+          commit(ALAN, change('app.ts', 6)),
+          commit(ADA, change('app.ts', 10)),
+        ],
+      );
+
+      expect(result[0].mainAuthor).toBe(ADA);
+      expect(result[0].otherAuthors.map((author) => author.author)).toEqual([ALAN, GRACE]);
+      expect(result[0].successor).toEqual({ author: ALAN, source: 'file', changedLines: 6 });
+    });
+
+    it('falls back to the same folder and adds up lines across its files only', () => {
+      const files = [
+        'src/app.ts',
+        'src/a.ts',
+        'src/b.ts',
+        'src/deep/nested.ts',
+        'other/side.ts',
+      ];
+      const result = calculateOwnership(files, [
+        commit(ADA, change('src/app.ts', 10)),
+        // Grace: 3 + 5 = 8 lines directly in src; 1000 lines are in another folder.
+        commit(GRACE, change('src/a.ts', 3), change('src/b.ts', 5), change('other/side.ts', 1000)),
+        // Alan: 4 + 1 = 5 lines directly in src; 1000 lines are in a subfolder.
+        commit(ALAN, change('src/a.ts', 4), change('src/b.ts', 1), change('src/deep/nested.ts', 1000)),
+      ]);
+
+      // Nobody else changed src/app.ts, so look at the src folder.
+      // Ada (10 lines) is the leaving main author and is never suggested.
+      const app = result.find((file) => file.path === 'src/app.ts');
+      expect(app?.successor).toEqual({ author: GRACE, source: 'folder', changedLines: 8 });
+
+      // Files that do have another author use that author directly.
+      // src/a.ts: Alan is main (4), so Grace (3) is suggested.
+      expect(result.find((file) => file.path === 'src/a.ts')?.successor).toEqual({
+        author: GRACE,
+        source: 'file',
+        changedLines: 3,
+      });
+      // src/b.ts: Grace is main (5), so Alan (1) is suggested.
+      expect(result.find((file) => file.path === 'src/b.ts')?.successor).toEqual({
+        author: ALAN,
+        source: 'file',
+        changedLines: 1,
+      });
+    });
+
+    it('returns no successor when nobody else changed the file or its folder', () => {
+      const result = calculateOwnership(
+        ['src/app.ts', 'src/helper.ts', 'README.md'],
+        [
+          // Ada is the only author anywhere, so she must never be suggested
+          // as her own successor.
+          commit(ADA, change('src/app.ts', 10)),
+          commit(ADA, change('src/helper.ts', 5)),
+          commit(ADA, change('README.md', 2)),
+        ],
+      );
+
+      expect(result.map((file) => [file.path, file.successor])).toEqual([
+        ['README.md', null],
+        ['src/app.ts', null],
+        ['src/helper.ts', null],
+      ]);
+    });
+
+    it('uses only files in the root folder for the root-folder fallback', () => {
+      const result = calculateOwnership(
+        ['README.md', 'CONTRIBUTING.md', 'src/app.ts'],
+        [
+          commit(ADA, change('README.md', 4)),
+          commit(GRACE, change('CONTRIBUTING.md', 3)),
+          // Alan's 100 lines are in src/, not in the root folder.
+          commit(ALAN, change('src/app.ts', 100)),
+        ],
+      );
+
+      expect(result.find((file) => file.path === 'README.md')?.successor).toEqual({
+        author: GRACE,
+        source: 'folder',
+        changedLines: 3,
+      });
+    });
+  });
+
   describe('files that are ignored', () => {
     it('ignores files that no longer exist in the repo', () => {
       const result = calculateOwnership(
@@ -255,6 +352,8 @@ describe('calculateOwnership', () => {
         flagged: true,
         commitCount: 1, // only Grace's text change counted; Ada's binary one did not
         otherAuthors: [],
+        // Same-folder fallback: Ada changed 2 lines in root-level app.ts.
+        successor: { author: ADA, source: 'folder', changedLines: 2 },
       });
       expect(result.find((file) => file.path === 'app.ts')?.mainAuthor).toBe(ADA);
     });

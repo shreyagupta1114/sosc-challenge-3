@@ -2,7 +2,13 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { analyzeRepository } from './api';
 import type { FileOwnership } from './api';
-import { commitCountLabel, handoverFiles, handoverReason, mainAuthors } from './handover';
+import {
+  commitCountLabel,
+  handoverFiles,
+  handoverReason,
+  mainAuthors,
+  successorReason,
+} from './handover';
 import { formatShare, summarizeFlagged } from './summary';
 
 export default function App() {
@@ -148,6 +154,17 @@ export default function App() {
                             <span className="commit-pill">{commitCountLabel(file.commitCount)}</span>
                           </div>
                           <p className="handover-reason">{handoverReason(file)}</p>
+                          <div className="successor">
+                            <p className="successor-line">
+                              <span className="successor-label">Suggested successor:</span>{' '}
+                              <strong className={file.successor === null ? 'no-successor' : undefined}>
+                                {file.successor === null
+                                  ? 'No clear successor'
+                                  : file.successor.author}
+                              </strong>
+                            </p>
+                            <p className="successor-reason">{successorReason(file)}</p>
+                          </div>
                         </li>
                       ))}
                     </ol>

@@ -9,6 +9,7 @@ function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnersh
     flagged: false,
     commitCount: 1,
     otherAuthors: [],
+    successor: null,
     ...overrides,
   };
 }
