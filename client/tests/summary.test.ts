@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FileOwnership } from '../src/api';
-import { formatShare, summarizeFlagged } from '../src/summary';
+import { formatShare, summarizeFlagged, topFlaggedAuthor } from '../src/summary';
 
 function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnership {
   return {
@@ -92,5 +92,37 @@ describe('summarizeFlagged', () => {
 
   it('handles an empty file list', () => {
     expect(summarizeFlagged([])).toEqual({ total: 0, flagged: 0, byAuthor: [] });
+  });
+});
+
+describe('topFlaggedAuthor', () => {
+  it('picks the main author with the most flagged files', () => {
+    const files = [
+      file({ path: 'a.ts', mainAuthor: 'Grace Hopper', flagged: true }),
+      file({ path: 'b.ts', mainAuthor: 'Ada Lovelace', flagged: true }),
+      file({ path: 'c.ts', mainAuthor: 'Ada Lovelace', flagged: true }),
+      file({ path: 'd.ts', mainAuthor: 'Grace Hopper', flagged: false }),
+    ];
+
+    expect(topFlaggedAuthor(files)).toBe('Ada Lovelace');
+  });
+
+  it('breaks ties with the same order as the summary (A-Z)', () => {
+    const files = [
+      file({ path: 'a.ts', mainAuthor: 'Grace Hopper', flagged: true }),
+      file({ path: 'b.ts', mainAuthor: 'Ada Lovelace', flagged: true }),
+    ];
+
+    expect(topFlaggedAuthor(files)).toBe('Ada Lovelace');
+  });
+
+  it('returns an empty name when nothing is flagged', () => {
+    expect(
+      topFlaggedAuthor([
+        file({ path: 'a.ts', mainAuthor: 'Ada Lovelace', flagged: false }),
+        file({ path: 'b.ts', mainAuthor: 'Grace Hopper', flagged: false }),
+      ]),
+    ).toBe('');
+    expect(topFlaggedAuthor([])).toBe('');
   });
 });

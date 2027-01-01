@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FileOwnership } from '../src/api';
 import {
+  backupStatus,
   commitCountLabel,
   handoverFiles,
   handoverReason,
   mainAuthors,
+  startHeading,
   successorReason,
 } from '../src/handover';
 
@@ -141,6 +143,16 @@ describe('handoverReason', () => {
   });
 });
 
+describe('startHeading', () => {
+  it.each([
+    [1, 'Start with this file'],
+    [2, 'Start with these 2 files'],
+    [5, 'Start with these 5 files'],
+  ])('shows %i as "%s"', (count, expected) => {
+    expect(startHeading(count)).toBe(expected);
+  });
+});
+
 describe('commitCountLabel', () => {
   it.each([
     [0, '0 commits'],
@@ -149,6 +161,56 @@ describe('commitCountLabel', () => {
     [17, '17 commits'],
   ])('shows %i as "%s"', (count, expected) => {
     expect(commitCountLabel(count)).toBe(expected);
+  });
+});
+
+describe('backupStatus', () => {
+  it('marks a file with no successor as "No backup yet"', () => {
+    expect(backupStatus(file({ path: 'src/app.ts', successor: null }))).toEqual({
+      level: 'none',
+      label: 'No backup yet',
+    });
+  });
+
+  it('marks a same-file successor with fewer than 10 lines as a weak backup', () => {
+    expect(
+      backupStatus(
+        file({
+          path: 'src/app.ts',
+          successor: { author: 'Grace Hopper', source: 'file', changedLines: 9 },
+        }),
+      ),
+    ).toEqual({ level: 'weak', label: 'Weak backup' });
+  });
+
+  it('marks a folder fallback as a weak backup even when it has many lines', () => {
+    expect(
+      backupStatus(
+        file({
+          path: 'src/app.ts',
+          successor: { author: 'Grace Hopper', source: 'folder', changedLines: 40 },
+        }),
+      ),
+    ).toEqual({ level: 'weak', label: 'Weak backup' });
+  });
+
+  it('marks a same-file successor with 10 or more lines as a possible backup', () => {
+    expect(
+      backupStatus(
+        file({
+          path: 'src/app.ts',
+          successor: { author: 'Grace Hopper', source: 'file', changedLines: 10 },
+        }),
+      ),
+    ).toEqual({ level: 'possible', label: 'Possible backup' });
+    expect(
+      backupStatus(
+        file({
+          path: 'src/other.ts',
+          successor: { author: 'Alan Turing', source: 'file', changedLines: 25 },
+        }),
+      ),
+    ).toEqual({ level: 'possible', label: 'Possible backup' });
   });
 });
 

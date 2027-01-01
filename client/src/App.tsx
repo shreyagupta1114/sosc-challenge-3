@@ -3,15 +3,41 @@ import type { FormEvent } from 'react';
 import { analyzeRepository } from './api';
 import type { FileOwnership } from './api';
 import {
+  backupStatus,
   commitCountLabel,
   handoverFiles,
-  handoverReason,
   mainAuthors,
+  START_FILE_LIMIT,
+  startHeading,
   successorReason,
 } from './handover';
 import { pageFromHash } from './routing';
 import type { Page } from './routing';
-import { formatShare, summarizeFlagged } from './summary';
+import { formatShare, summarizeFlagged, topFlaggedAuthor } from './summary';
+
+function HandoverRow({ file }: { file: FileOwnership }) {
+  const status = backupStatus(file);
+  const barWidth = Math.min(100, Math.max(0, file.share * 100));
+
+  return (
+    <li className="handover-row">
+      <span className="file-path">{file.path}</span>
+      <div className="ownership">
+        <span className="ownership-bar" aria-hidden="true">
+          <span className="ownership-fill" style={{ width: `${barWidth}%` }} />
+        </span>
+        <span className="ownership-value">{formatShare(file.share)}</span>
+      </div>
+      <span className="commit-count">{commitCountLabel(file.commitCount)}</span>
+      <div className="backup" title={successorReason(file)}>
+        <span className={`backup-label backup-${status.level}`}>{status.label}</span>
+        {file.successor !== null && (
+          <span className="backup-person">{file.successor.author}</span>
+        )}
+      </div>
+    </li>
+  );
+}
 
 export default function App() {
   const [page, setPage] = useState<Page>(() =>
@@ -43,6 +69,7 @@ export default function App() {
     try {
       const rows = await analyzeRepository(url);
       setFiles(rows);
+      setSelectedAuthor(topFlaggedAuthor(rows));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
@@ -60,6 +87,8 @@ export default function App() {
   // Flagged files for the chosen person, most commits first. This is separate
   // from the main table, which always keeps the server's order.
   const leavingFiles = files === null ? [] : handoverFiles(files, selectedAuthor);
+  const topFiles = leavingFiles.slice(0, START_FILE_LIMIT);
+  const restFiles = leavingFiles.slice(START_FILE_LIMIT);
 
   if (page === 'landing') {
     return (
@@ -210,7 +239,6 @@ export default function App() {
                       value={selectedAuthor}
                       onChange={(event) => setSelectedAuthor(event.target.value)}
                     >
-                      <option value="">Select a person…</option>
                       {authors.map((author) => (
                         <option key={author} value={author}>
                           {author}
@@ -219,101 +247,102 @@ export default function App() {
                     </select>
                   </div>
 
-                  {selectedAuthor === '' ? (
-                    <p className="handover-hint">
-                      Pick a person to see only flagged files where they are the main author,
-                      most-changed first.
-                    </p>
-                  ) : leavingFiles.length === 0 ? (
+                  {leavingFiles.length === 0 ? (
                     <p className="notice empty handover-empty">
                       No flagged files where {selectedAuthor} is the main author.
                     </p>
                   ) : (
-                    <ol className="handover-list">
-                      {leavingFiles.map((file) => (
-                        <li key={file.path}>
-                          <div className="handover-item-head">
-                            <span className="file-path">{file.path}</span>
-                            <span className="commit-pill">{commitCountLabel(file.commitCount)}</span>
-                          </div>
-                          <p className="handover-reason">{handoverReason(file)}</p>
-                          <div className="successor">
-                            <p className="successor-line">
-                              {file.successor === null ? (
-                                <strong className="no-successor">No backup yet</strong>
-                              ) : (
-                                <>
-                                  <span className="successor-label">Who can learn it:</span>{' '}
-                                  <strong>{file.successor.author}</strong>
-                                </>
-                              )}
-                            </p>
-                            <p className="successor-reason">{successorReason(file)}</p>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
+                    <>
+                      <h3 className="start-heading">{startHeading(topFiles.length)}</h3>
+                      <ol className="handover-rows">
+                        {topFiles.map((file) => (
+                          <HandoverRow key={file.path} file={file} />
+                        ))}
+                      </ol>
+
+                      {restFiles.length > 0 && (
+                        <details className="collapsed-section handover-rest">
+                          <summary>
+                            Show remaining {restFiles.length}{' '}
+                            {restFiles.length === 1 ? 'file' : 'files'}
+                          </summary>
+                          <ol className="handover-rows">
+                            {restFiles.map((file) => (
+                              <HandoverRow key={file.path} file={file} />
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                    </>
                   )}
                 </section>
               )}
 
-              <label className="filter">
-                <input
-                  type="checkbox"
-                  checked={onlyFlagged}
-                  onChange={(event) => setOnlyFlagged(event.target.checked)}
-                />
-                Show only flagged files
-              </label>
+              <details className="collapsed-section table-details">
+                <summary>
+                  Show full table ({summary.total} {summary.total === 1 ? 'file' : 'files'})
+                </summary>
+                <div className="full-table-content">
+                  <label className="filter">
+                    <input
+                      type="checkbox"
+                      checked={onlyFlagged}
+                      onChange={(event) => setOnlyFlagged(event.target.checked)}
+                    />
+                    Show only flagged files
+                  </label>
 
-              {visibleFiles.length === 0 ? (
-                <p className="notice empty">
-                  No flagged files to display. Untick “Show only flagged files” to see all files.
-                </p>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <caption>
-                      Flagged files are listed first, then by main share (highest first), then by
-                      path.
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">File</th>
-                        <th scope="col">Main author</th>
-                        <th scope="col">Share</th>
-                        <th scope="col">Other authors</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleFiles.map((file) => (
-                        <tr key={file.path} className={file.flagged ? 'flagged' : undefined}>
-                          <td>
-                            <span className="file-path">{file.path}</span>
-                            {file.flagged && <span className="badge">Flagged</span>}
-                          </td>
-                          <td>{file.mainAuthor}</td>
-                          <td className="share-cell">{formatShare(file.share)}</td>
-                          <td>
-                            {file.otherAuthors.length === 0 ? (
-                              <span className="muted">No one else</span>
-                            ) : (
-                              <ul className="other-authors">
-                                {file.otherAuthors.map((other) => (
-                                  <li key={other.author}>
-                                    {other.author}{' '}
-                                    <span className="muted">({formatShare(other.share)})</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {visibleFiles.length === 0 ? (
+                    <p className="notice empty">
+                      No flagged files to display. Untick “Show only flagged files” to see all
+                      files.
+                    </p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <caption>
+                          Flagged files are listed first, then by main share (highest first), then
+                          by path.
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">File</th>
+                            <th scope="col">Main author</th>
+                            <th scope="col">Share</th>
+                            <th scope="col">Other authors</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visibleFiles.map((file) => (
+                            <tr key={file.path} className={file.flagged ? 'flagged' : undefined}>
+                              <td>
+                                <span className="file-path">{file.path}</span>
+                                {file.flagged && <span className="badge">Flagged</span>}
+                              </td>
+                              <td>{file.mainAuthor}</td>
+                              <td className="share-cell">{formatShare(file.share)}</td>
+                              <td>
+                                {file.otherAuthors.length === 0 ? (
+                                  <span className="muted">No one else</span>
+                                ) : (
+                                  <ul className="other-authors">
+                                    {file.otherAuthors.map((other) => (
+                                      <li key={other.author}>
+                                        {other.author}{' '}
+                                        <span className="muted">({formatShare(other.share)})</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
-              )}
+              </details>
             </>
           )}
         </section>

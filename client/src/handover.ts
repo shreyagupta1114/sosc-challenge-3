@@ -1,6 +1,9 @@
 import type { FileOwnership } from './api';
 import { formatShare } from './summary';
 
+/** How many files to show in the "Start with these files" list. */
+export const START_FILE_LIMIT = 5;
+
 /** Plain A-Z comparison, independent of the computer's language settings. */
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -35,9 +38,38 @@ export function handoverReason(file: FileOwnership): string {
   return `Main author of ${formatShare(file.share)} of counted lines.`;
 }
 
+/** Heading for the short "start with these" handover list. */
+export function startHeading(count: number): string {
+  return count === 1 ? 'Start with this file' : `Start with these ${count} files`;
+}
+
 /** Shows a commit count with the right singular or plural word. */
 export function commitCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'commit' : 'commits'}`;
+}
+
+export type BackupLevel = 'none' | 'weak' | 'possible';
+
+export type BackupStatus = {
+  level: BackupLevel;
+  label: string;
+};
+
+/**
+ * Colour-coded backup strength for a suggested successor:
+ * - no successor -> "No backup yet"
+ * - folder fallback, or fewer than 10 counted lines -> "Weak backup"
+ * - same-file successor with at least 10 counted lines -> "Possible backup"
+ */
+export function backupStatus(file: FileOwnership): BackupStatus {
+  const successor = file.successor;
+  if (successor === null) {
+    return { level: 'none', label: 'No backup yet' };
+  }
+  if (successor.source === 'folder' || successor.changedLines < 10) {
+    return { level: 'weak', label: 'Weak backup' };
+  }
+  return { level: 'possible', label: 'Possible backup' };
 }
 
 /** Folder described in the fallback reason; root files say "the root folder". */

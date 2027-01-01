@@ -46,3 +46,8 @@ export function summarizeFlagged(files: FileOwnership[]): FlaggedSummary {
 
   return { total: files.length, flagged, byAuthor };
 }
+
+/** The main author with the most flagged files (ties A-Z), or '' if none. */
+export function topFlaggedAuthor(files: FileOwnership[]): string {
+  return summarizeFlagged(files).byAuthor[0]?.author ?? '';
+}

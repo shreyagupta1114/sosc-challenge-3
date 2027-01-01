@@ -33,15 +33,17 @@ and listed first.
 - The server clones the repository's **full history** into a unique temporary
   folder, reads its file list and log, then always deletes the folder again,
   whether the analysis succeeds or fails.
-- An ownership table with **file, main author, share, other authors**. Flagged
-  files are highlighted, get a "Flagged" badge, and are listed first.
-- A summary above the table: how many files are flagged out of the total, and
-  how many flagged files each main author has.
-- A **"What if this person leaves?"** panel: pick a main author to see only
-  flagged files where that person is the main author, ranked by how many
-  commits changed each file (most first), with a short reason and who can learn
-  each file (or "No backup yet").
-- A **"Show only flagged files"** checkbox to filter the table.
+- A summary: how many files are flagged out of the total, and how many flagged
+  files each main author has.
+- A **"What if this person leaves?"** panel, defaulting to the main author with
+  the most flagged files. It leads with "Start with these 5 files" (fewer when
+  there are fewer) as compact rows: file name, ownership bar with share,
+  commit count, and a coloured backup label with the suggested person — red
+  "No backup yet", amber "Weak backup", or green "Possible backup". The
+  remaining files and the full table are in collapsed sections.
+- The full ownership table has **file, main author, share, other authors**.
+  Flagged files are highlighted, get a "Flagged" badge, and are listed first.
+  A **"Show only flagged files"** checkbox filters it.
 - Clear messages for: invalid link, repository not found or private, repository
   too large, taking too long, no commits yet, and unexpected server errors.
 - Loading state while the repository is being analyzed.
@@ -60,7 +62,7 @@ client/                        React + TypeScript + Vite
   src/routing.ts               decides the view from the URL hash
   src/api.ts                   calls POST /api/analyze, holds the result types
   src/summary.ts               percentage display and flagged-file summary
-  src/handover.ts              authors, handover ranking, reasons and successor reasons
+  src/handover.ts              authors, handover ranking, backup labels and reasons
   tests/app.test.tsx
   tests/summary.test.ts
   tests/handover.test.ts
@@ -125,7 +127,7 @@ npm test          # link validation, git runner, log parser, ownership, API rout
 npm run typecheck
 
 cd ../client
-npm test          # percentage formatting, summary, handover ranking and successors
+npm test          # formatting, summary, handover ranking, backup labels and successors
 npm run build     # type-checks and builds the production site
 ```
 
@@ -199,17 +201,24 @@ shows as `79.9%`; 0.7999 also shows as `79.9%`, never `80.0%`. Only the
 server's exact flag decides whether a row is flagged and highlighted.
 
 **The "What if this person leaves?" list.** The dropdown lists every main
-author in the results A–Z. Choosing one shows only the flagged files where
-that person is the main author (if they have none, the page says so). Those
-files are ranked by `commitCount`, highest first, because often-changed files
-are usually the most urgent to hand over. Files with the same commit count
-keep the server's order (higher share first, then path A–Z). Each entry shows
-the number of commits and a short reason: `Main author of 80.0% of counted
-lines.` The main table is not re-sorted and still keeps the server's order.
+author in the results A–Z and defaults to the person with the most flagged
+files (ties keep the summary's A–Z order). Choosing someone shows only the
+flagged files where that person is the main author (if they have none, the
+page says so). Those files are ranked by `commitCount`, highest first, because
+often-changed files are usually the most urgent to hand over. Files with the
+same commit count keep the server's order (higher share first, then path A–Z).
 
-**"Who can learn it" (suggested successors).** Every entry in that handover
-list suggests either a person who could learn the file or says there is no
-backup yet:
+The first five files (or all of them, if fewer) lead the panel under
+`Start with these 5 files` (or `Start with these 3 files`; for one file,
+`Start with this file`). Each compact row shows the file name, an ownership
+bar with the truncated percentage, the commit count, and a backup label with
+the suggested person. The remaining files are in a collapsed
+`Show remaining N files` section, and the full table is in a collapsed
+`Show full table` section. The main table is not re-sorted and still keeps the
+server's order.
+
+**Backup labels and suggested successors.** Every row either suggests a person
+who could learn the file or says there is no backup yet:
 
 - **From the same file first.** The pick is the other author with the most
   changed lines in the file. Other authors are already ordered by changed lines
@@ -221,15 +230,21 @@ backup yet:
   and other folders do not count; for a file in the repository root, only other
   root files count.
 - **Otherwise, no guess.** If nobody else changed a counted file in that folder
-  either, the entry shows `No backup yet`. The reason below it is: "No one else
-  has changes counted in this file or its folder. Ask <current author> to walk a
-  teammate through it.", with that file's main author in place of
-  `<current author>`.
+  either, no successor is suggested.
 
-When there is a pick, the entry shows `Who can learn it: <name>` and a one-line
-reason in simple words saying whether the pick came from this file or its
-folder and how many counted lines that person changed. The leaving main author
-is never suggested as their own successor.
+The backup label shows how strong the pick is:
+
+- **Red `No backup yet`:** there is no successor.
+- **Amber `Weak backup`:** the successor comes from the same-folder fallback,
+  or from the file itself with fewer than 10 counted changed lines.
+- **Green `Possible backup`:** the successor comes from the file itself with 10
+  or more counted changed lines.
+
+The leaving main author is never suggested as their own successor. Hovering
+over the backup label shows the one-line reason saying whether the pick came
+from this file or its folder and how many counted lines that person changed;
+when there is no successor, it gives the "Ask <current author> to walk a
+teammate through it." note.
 
 ### Worked example
 
@@ -278,13 +293,15 @@ Errors always have the shape `{ "message": "..." }`:
 - **Very small files can show 100% ownership.** A file where one person made
   the only one or two line changes gets a 100% share and is flagged. Treat
   flagged files with very few counted lines with judgment.
-- **"Who can learn it" is only a hint.** Suggested successors come from counted
+- **Backup labels are only a hint.** Suggested successors come from counted
   changed lines in current files, not from who is still active, willing, or
   knows the code outside Git. The folder fallback checks only the same folder
   directly (not subfolders; root files only check other root files), ties go
   A–Z, and the leaving main author is never suggested. `No backup yet` means
   nobody else has counted changes in that file or its folder; it does not mean
-  the file is unimportant.
+  the file is unimportant. `Weak backup` and `Possible backup` only reflect
+  whether the pick came from the folder or the file and how many counted lines
+  that person changed.
 - **One person using two names or emails may be counted twice.** If a
   repository has a `.mailmap` file that maps those identities together, it is
   applied; otherwise they appear as separate authors. The reverse also
