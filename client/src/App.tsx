@@ -9,28 +9,29 @@ import {
   mainAuthors,
   successorReason,
 } from './handover';
+import { pageFromHash } from './routing';
+import type { Page } from './routing';
 import { formatShare, summarizeFlagged } from './summary';
 
 export default function App() {
+  const [page, setPage] = useState<Page>(() =>
+    typeof window === 'undefined' ? 'landing' : pageFromHash(window.location.hash),
+  );
   const [url, setUrl] = useState('');
   const [files, setFiles] = useState<FileOwnership[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [selectedAuthor, setSelectedAuthor] = useState('');
-  const [showForm, setShowForm] = useState(false);
-  const [scrollRequest, setScrollRequest] = useState(0);
 
   useEffect(() => {
-    if (scrollRequest === 0) return;
+    function handleHashChange() {
+      setPage(pageFromHash(window.location.hash));
+    }
 
-    const form = document.getElementById('analyze-form');
-    if (!form) return;
-
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    form.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-    document.getElementById('repo-url')?.focus({ preventScroll: true });
-  }, [scrollRequest]);
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,53 +61,102 @@ export default function App() {
   // from the main table, which always keeps the server's order.
   const leavingFiles = files === null ? [] : handoverFiles(files, selectedAuthor);
 
-  function handleTryIt() {
-    setShowForm(true);
-    setScrollRequest((count) => count + 1);
+  if (page === 'landing') {
+    return (
+      <main className="page landing-page">
+        <header className="topbar">
+          <a className="brand" href="#">
+            HandoverGit
+          </a>
+          <a className="btn btn-small" href="#analyze">
+            Try it
+          </a>
+        </header>
+
+        <section className="landing-hero" aria-labelledby="landing-heading">
+          <h1 id="landing-heading">
+            Find what only one person knows,{' '}
+            <span className="heading-accent">before they leave.</span>
+          </h1>
+          <p className="hero-line">
+            See which parts of a club project depend on one person, before they graduate or get
+            busy.
+          </p>
+          <div className="hero-actions">
+            <a className="btn btn-large" href="#analyze">
+              Try it
+            </a>
+          </div>
+        </section>
+
+        <section className="feature-grid" aria-label="What HandoverGit shows you">
+          <article className="feature-card">
+            <span className="feature-index" aria-hidden="true">
+              01
+            </span>
+            <h2>The problem</h2>
+            <p>Often only one person has worked on a part of a club project.</p>
+          </article>
+          <article className="feature-card">
+            <span className="feature-index" aria-hidden="true">
+              02
+            </span>
+            <h2>Find risky files</h2>
+            <p>See files that depend mostly on one person.</p>
+          </article>
+          <article className="feature-card">
+            <span className="feature-index" aria-hidden="true">
+              03
+            </span>
+            <h2>What if they leave?</h2>
+            <p>Get that person's files in handover order.</p>
+          </article>
+          <article className="feature-card">
+            <span className="feature-index" aria-hidden="true">
+              04
+            </span>
+            <h2>Who can learn it</h2>
+            <p>See a suggested teammate when history shows one.</p>
+          </article>
+        </section>
+      </main>
+    );
   }
 
   return (
-    <main className="page">
-      <header className="landing">
-        <h1>HandoverGit</h1>
-        <p className="tagline">Find what only one person knows, before they leave.</p>
-        <p className="landing-problem">
-          Club projects get stuck when the only person who worked on a part graduates or gets
-          busy.
-        </p>
-        <ol className="landing-steps" aria-label="How it works">
-          <li>Paste a repo link.</li>
-          <li>See files that depend on one person.</li>
-          <li>Plan who should learn them.</li>
-        </ol>
-        <div className="landing-actions">
-          <button type="button" className="try-button" onClick={handleTryIt}>
-            Try it
-          </button>
-          <p className="landing-note">Results are estimates from Git history.</p>
-        </div>
+    <main className="page analyzer-page">
+      <header className="topbar">
+        <a className="brand" href="#">
+          HandoverGit
+        </a>
+        <a className="back-link" href="#">
+          Back
+        </a>
       </header>
 
-      {showForm && (
-        <form id="analyze-form" className="analyze-form" onSubmit={handleSubmit}>
-          <label htmlFor="repo-url">GitHub repository link</label>
-          <div className="form-row">
-            <input
-              id="repo-url"
-              type="text"
-              inputMode="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://github.com/owner/repo"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button type="submit" disabled={loading}>
-              {loading ? 'Analyzing…' : 'Analyze'}
-            </button>
-          </div>
-        </form>
-      )}
+      <section className="analyzer-header">
+        <h1>Check a repository</h1>
+        <p>Paste a public GitHub repository link to see which files depend mostly on one person.</p>
+      </section>
+
+      <form id="analyze-form" className="analyze-form" onSubmit={handleSubmit}>
+        <label htmlFor="repo-url">GitHub repository link</label>
+        <div className="form-row">
+          <input
+            id="repo-url"
+            type="text"
+            inputMode="url"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://github.com/owner/repo"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button type="submit" className="btn" disabled={loading}>
+            {loading ? 'Analyzing…' : 'Analyze'}
+          </button>
+        </div>
+      </form>
 
       {loading && (
         <p className="notice loading" role="status">

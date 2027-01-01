@@ -17,12 +17,16 @@ and listed first.
 
 ## Features
 
-- The page opens with only a landing section: the tagline "Find what only one
-  person knows, before they leave.", a one-sentence problem, three steps, a
-  **Try it** button, and a note that results are estimates from Git history.
-  Pressing **Try it** shows the link form, scrolls to it, puts the cursor in the
-  link box, and keeps the form visible. The three steps are: paste a repo link,
-  see files that depend on one person, and plan who should learn them.
+- Two views in one React app, selected by the URL hash with no router library:
+  the landing view at `/` and the analyzer at `/#analyze`. **Try it** links go
+  to `#analyze`, the analyzer has a **Back** link, and the browser Back button
+  works. Analysis results stay in memory when going back to the landing view
+  and returning to `#analyze`.
+- The landing view has a top bar with **HandoverGit** and **Try it**, a large
+  heading "Find what only one person knows, before they leave.", a short line
+  below it, a large **Try it** button, and four cards: the problem, find risky
+  files, what if they leave?, and who can learn it. The cards sit in a 2×2 grid
+  on desktop and one column on mobile.
 - Paste a link and click **Analyze**. Only links of the form
   `https://github.com/owner/repo` are accepted (a trailing `/` and/or `.git`
   are allowed).
@@ -52,10 +56,12 @@ Vitest (tests). No database.
 
 ```
 client/                        React + TypeScript + Vite
-  src/App.tsx                  landing section, form, states, summary, handover, table
+  src/App.tsx                  hash routing, landing view, analyzer, results
+  src/routing.ts               decides the view from the URL hash
   src/api.ts                   calls POST /api/analyze, holds the result types
   src/summary.ts               percentage display and flagged-file summary
   src/handover.ts              authors, handover ranking, reasons and successor reasons
+  tests/app.test.tsx
   tests/summary.test.ts
   tests/handover.test.ts
 
@@ -104,11 +110,12 @@ npm run dev
 Open http://localhost:5173. The Vite dev server forwards every `/api/...`
 request to the Express server on port 3001.
 
-**3. Use it:** open http://localhost:5173. The page starts with only the landing
-section; press **Try it** to show the link form, scroll to it, and put the
-cursor in the link box. Paste a public repository link, for example
-`https://github.com/octocat/Hello-World`, and click **Analyze**. Cloning takes
-a few seconds depending on the repository's size.
+**3. Use it:** open http://localhost:5173 to see the landing view. Press
+**Try it** to go to the analyzer at `http://localhost:5173/#analyze`. Paste a
+public repository link, for example `https://github.com/octocat/Hello-World`,
+and click **Analyze**. Cloning takes a few seconds depending on the
+repository's size. The **Back** link or the browser Back button returns to the
+landing view; press **Try it** again to come back to the same results.
 
 ### Tests and builds
 
