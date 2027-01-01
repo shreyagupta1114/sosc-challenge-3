@@ -160,7 +160,7 @@ describe('successorReason', () => {
     });
 
     expect(successorReason(entry)).toBe(
-      'Grace Hopper changed the most lines in this file among the other authors (12 counted lines).',
+      'Grace Hopper changed the most lines in this file after Ada Lovelace (12 counted lines).',
     );
   });
 
@@ -171,7 +171,7 @@ describe('successorReason', () => {
     });
 
     expect(successorReason(entry)).toBe(
-      'Grace Hopper changed the most lines in this file among the other authors (1 counted line).',
+      'Grace Hopper changed the most lines in this file after Ada Lovelace (1 counted line).',
     );
   });
 
@@ -182,7 +182,7 @@ describe('successorReason', () => {
     });
 
     expect(successorReason(entry)).toBe(
-      'No other author changed this file; Grace Hopper changed the most lines in src/ui among the other authors (8 counted lines).',
+      'No one else changed this file, so the suggestion comes from its folder, src/ui: Grace Hopper changed the most lines there (8 counted lines).',
     );
   });
 
@@ -193,15 +193,15 @@ describe('successorReason', () => {
     });
 
     expect(successorReason(entry)).toBe(
-      'No other author changed this file; Grace Hopper changed the most lines in the root folder among the other authors (3 counted lines).',
+      'No one else changed this file, so the suggestion comes from the root folder: Grace Hopper changed the most lines there (3 counted lines).',
     );
   });
 
-  it('explains why there is no clear successor', () => {
-    const entry = file({ path: 'src/app.ts', successor: null });
+  it('explains why there is no backup yet using the leaving author name', () => {
+    const entry = file({ path: 'src/app.ts', mainAuthor: 'Ada Lovelace', successor: null });
 
     expect(successorReason(entry)).toBe(
-      'No other author changed this file or any other counted file in the same folder.',
+      'No one else has changes counted in this file or its folder. Ask Ada Lovelace to walk a teammate through it.',
     );
   });
 });

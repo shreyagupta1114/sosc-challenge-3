@@ -17,6 +17,12 @@ and listed first.
 
 ## Features
 
+- The page opens with only a landing section: the tagline "Find what only one
+  person knows, before they leave.", a one-sentence problem, three steps, a
+  **Try it** button, and a note that results are estimates from Git history.
+  Pressing **Try it** shows the link form, scrolls to it, puts the cursor in the
+  link box, and keeps the form visible. The three steps are: paste a repo link,
+  see files that depend on one person, and plan who should learn them.
 - Paste a link and click **Analyze**. Only links of the form
   `https://github.com/owner/repo` are accepted (a trailing `/` and/or `.git`
   are allowed).
@@ -29,8 +35,8 @@ and listed first.
   how many flagged files each main author has.
 - A **"What if this person leaves?"** panel: pick a main author to see only
   flagged files where that person is the main author, ranked by how many
-  commits changed each file (most first), with a short reason and a suggested
-  successor for each file (or "No clear successor").
+  commits changed each file (most first), with a short reason and who can learn
+  each file (or "No backup yet").
 - A **"Show only flagged files"** checkbox to filter the table.
 - Clear messages for: invalid link, repository not found or private, repository
   too large, taking too long, no commits yet, and unexpected server errors.
@@ -46,7 +52,7 @@ Vitest (tests). No database.
 
 ```
 client/                        React + TypeScript + Vite
-  src/App.tsx                  form, loading/error states, summary, filter, table
+  src/App.tsx                  landing section, form, states, summary, handover, table
   src/api.ts                   calls POST /api/analyze, holds the result types
   src/summary.ts               percentage display and flagged-file summary
   src/handover.ts              authors, handover ranking, reasons and successor reasons
@@ -98,7 +104,9 @@ npm run dev
 Open http://localhost:5173. The Vite dev server forwards every `/api/...`
 request to the Express server on port 3001.
 
-**3. Use it:** paste a public repository link, for example
+**3. Use it:** open http://localhost:5173. The page starts with only the landing
+section; press **Try it** to show the link form, scroll to it, and put the
+cursor in the link box. Paste a public repository link, for example
 `https://github.com/octocat/Hello-World`, and click **Analyze**. Cloning takes
 a few seconds depending on the repository's size.
 
@@ -192,8 +200,9 @@ keep the server's order (higher share first, then path A–Z). Each entry shows
 the number of commits and a short reason: `Main author of 80.0% of counted
 lines.` The main table is not re-sorted and still keeps the server's order.
 
-**Suggested successors.** Every entry in that handover list also suggests who
-could take the file over:
+**"Who can learn it" (suggested successors).** Every entry in that handover
+list suggests either a person who could learn the file or says there is no
+backup yet:
 
 - **From the same file first.** The pick is the other author with the most
   changed lines in the file. Other authors are already ordered by changed lines
@@ -205,11 +214,15 @@ could take the file over:
   and other folders do not count; for a file in the repository root, only other
   root files count.
 - **Otherwise, no guess.** If nobody else changed a counted file in that folder
-  either, the page shows `No clear successor`.
+  either, the entry shows `No backup yet`. The reason below it is: "No one else
+  has changes counted in this file or its folder. Ask <current author> to walk a
+  teammate through it.", with that file's main author in place of
+  `<current author>`.
 
-The leaving main author is never suggested as their own successor. A one-line
-reason under each suggestion says whether the pick came from the file or the
-folder fallback and how many counted lines that person changed.
+When there is a pick, the entry shows `Who can learn it: <name>` and a one-line
+reason in simple words saying whether the pick came from this file or its
+folder and how many counted lines that person changed. The leaving main author
+is never suggested as their own successor.
 
 ### Worked example
 
@@ -225,9 +238,9 @@ A file changed only by one person has a share of 1 (100%) and is flagged.
 
 Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "commitCount", "otherAuthors": [{ "author", "share" }], "successor": { "author", "source": "file" | "folder", "changedLines" } | null } ] }`
 
-`successor` is `null` when there is no clear successor. `source` is `"file"`
-when the suggestion comes from the file itself, and `"folder"` when it comes
-from the same-folder fallback.
+`successor` is `null` when no successor is suggested (shown as `No backup yet`
+in the page). `source` is `"file"` when the suggestion comes from the file
+itself, and `"folder"` when it comes from the same-folder fallback.
 
 Errors always have the shape `{ "message": "..." }`:
 
@@ -258,11 +271,13 @@ Errors always have the shape `{ "message": "..." }`:
 - **Very small files can show 100% ownership.** A file where one person made
   the only one or two line changes gets a 100% share and is flagged. Treat
   flagged files with very few counted lines with judgment.
-- **Suggested successors are only a hint.** They come from counted changed
-  lines in current files, not from who is still active, willing, or knows the
-  code outside Git. The folder fallback checks only the same folder directly
-  (not subfolders; root files only check other root files), ties go A–Z, and
-  the leaving main author is never suggested.
+- **"Who can learn it" is only a hint.** Suggested successors come from counted
+  changed lines in current files, not from who is still active, willing, or
+  knows the code outside Git. The folder fallback checks only the same folder
+  directly (not subfolders; root files only check other root files), ties go
+  A–Z, and the leaving main author is never suggested. `No backup yet` means
+  nobody else has counted changes in that file or its folder; it does not mean
+  the file is unimportant.
 - **One person using two names or emails may be counted twice.** If a
   repository has a `.mailmap` file that maps those identities together, it is
   applied; otherwise they appear as separate authors. The reverse also

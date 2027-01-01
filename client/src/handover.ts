@@ -40,23 +40,23 @@ export function commitCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'commit' : 'commits'}`;
 }
 
-/** Folder name shown in the fallback reason; root files have no folder part. */
-function folderLabel(filePath: string): string {
+/** Folder described in the fallback reason; root files say "the root folder". */
+function folderSource(filePath: string): string {
   const slash = filePath.lastIndexOf('/');
-  return slash === -1 ? 'the root folder' : filePath.slice(0, slash);
+  return slash === -1 ? 'the root folder' : `its folder, ${filePath.slice(0, slash)}`;
 }
 
 /** One-line reason for the suggested successor, or for having none. */
 export function successorReason(file: FileOwnership): string {
   const successor = file.successor;
   if (successor === null) {
-    return 'No other author changed this file or any other counted file in the same folder.';
+    return `No one else has changes counted in this file or its folder. Ask ${file.mainAuthor} to walk a teammate through it.`;
   }
 
   const lines = `${successor.changedLines} counted ${successor.changedLines === 1 ? 'line' : 'lines'}`;
   if (successor.source === 'file') {
-    return `${successor.author} changed the most lines in this file among the other authors (${lines}).`;
+    return `${successor.author} changed the most lines in this file after ${file.mainAuthor} (${lines}).`;
   }
 
-  return `No other author changed this file; ${successor.author} changed the most lines in ${folderLabel(file.path)} among the other authors (${lines}).`;
+  return `No one else changed this file, so the suggestion comes from ${folderSource(file.path)}: ${successor.author} changed the most lines there (${lines}).`;
 }

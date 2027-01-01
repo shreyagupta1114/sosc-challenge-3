@@ -19,19 +19,116 @@ body {
   padding: 48px 20px 64px;
 }
 
-.page-header h1 {
-  margin: 0 0 8px;
-  font-size: 2.25rem;
-  letter-spacing: -0.02em;
+/* Landing */
+
+.landing {
+  margin-bottom: 28px;
+  padding: 30px 30px 26px;
+  background: linear-gradient(135deg, #eaf1ff 0%, #fff 65%);
+  border: 1px solid #d8e2f5;
+  border-radius: 14px;
+}
+
+.landing h1 {
+  margin: 0 0 6px;
+  font-size: 2.5rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
 
 .tagline {
-  margin: 0 0 28px;
+  margin: 0;
+  color: #334e68;
+  font-size: 1.18rem;
+  font-weight: 600;
+}
+
+.landing-problem {
+  max-width: 62ch;
+  margin: 12px 0 0;
   color: #52606d;
-  font-size: 1.05rem;
+}
+
+.landing-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.landing-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 12px;
+  font-size: 0.93rem;
+  line-height: 1.4;
+  color: #334e68;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid #d8e2f5;
+  border-radius: 10px;
+  counter-increment: step;
+}
+
+.landing-steps li::before {
+  content: counter(step);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #2159c9;
+  background: #e3ecff;
+  border-radius: 999px;
+}
+
+.landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 20px;
+}
+
+.try-button {
+  padding: 10px 22px;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #fff;
+  background: #2f6fed;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.try-button:hover {
+  background: #2159c9;
+}
+
+.try-button:focus-visible {
+  outline: 2px solid #2f6fed;
+  outline-offset: 2px;
+}
+
+.landing-note {
+  margin: 0;
+  color: #52606d;
+  font-size: 0.86rem;
 }
 
 /* Form */
+
+.analyze-form {
+  scroll-margin-top: 20px;
+}
 
 .analyze-form label {
   display: block;
@@ -419,7 +516,27 @@ tbody tr.flagged {
     padding: 28px 14px 48px;
   }
 
-  .page-header h1 {
-    font-size: 1.8rem;
+  .landing {
+    margin-bottom: 22px;
+    padding: 22px 18px;
+    border-radius: 12px;
+  }
+
+  .landing h1 {
+    font-size: 2rem;
+  }
+
+  .tagline {
+    font-size: 1.05rem;
+  }
+
+  .landing-steps {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .landing-actions {
+    margin-top: 16px;
   }
 }

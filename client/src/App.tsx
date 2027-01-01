@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { analyzeRepository } from './api';
 import type { FileOwnership } from './api';
@@ -18,6 +18,19 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [selectedAuthor, setSelectedAuthor] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [scrollRequest, setScrollRequest] = useState(0);
+
+  useEffect(() => {
+    if (scrollRequest === 0) return;
+
+    const form = document.getElementById('analyze-form');
+    if (!form) return;
+
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    form.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    document.getElementById('repo-url')?.focus({ preventScroll: true });
+  }, [scrollRequest]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -47,33 +60,53 @@ export default function App() {
   // from the main table, which always keeps the server's order.
   const leavingFiles = files === null ? [] : handoverFiles(files, selectedAuthor);
 
+  function handleTryIt() {
+    setShowForm(true);
+    setScrollRequest((count) => count + 1);
+  }
+
   return (
     <main className="page">
-      <header className="page-header">
+      <header className="landing">
         <h1>HandoverGit</h1>
-        <p className="tagline">
-          Paste a public GitHub repository link to see which files depend mostly on one person.
+        <p className="tagline">Find what only one person knows, before they leave.</p>
+        <p className="landing-problem">
+          Club projects get stuck when the only person who worked on a part graduates or gets
+          busy.
         </p>
+        <ol className="landing-steps" aria-label="How it works">
+          <li>Paste a repo link.</li>
+          <li>See files that depend on one person.</li>
+          <li>Plan who should learn them.</li>
+        </ol>
+        <div className="landing-actions">
+          <button type="button" className="try-button" onClick={handleTryIt}>
+            Try it
+          </button>
+          <p className="landing-note">Results are estimates from Git history.</p>
+        </div>
       </header>
 
-      <form className="analyze-form" onSubmit={handleSubmit}>
-        <label htmlFor="repo-url">GitHub repository link</label>
-        <div className="form-row">
-          <input
-            id="repo-url"
-            type="text"
-            inputMode="url"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://github.com/owner/repo"
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button type="submit" disabled={loading}>
-            {loading ? 'Analyzing…' : 'Analyze'}
-          </button>
-        </div>
-      </form>
+      {showForm && (
+        <form id="analyze-form" className="analyze-form" onSubmit={handleSubmit}>
+          <label htmlFor="repo-url">GitHub repository link</label>
+          <div className="form-row">
+            <input
+              id="repo-url"
+              type="text"
+              inputMode="url"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://github.com/owner/repo"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" disabled={loading}>
+              {loading ? 'Analyzing…' : 'Analyze'}
+            </button>
+          </div>
+        </form>
+      )}
 
       {loading && (
         <p className="notice loading" role="status">
@@ -156,12 +189,14 @@ export default function App() {
                           <p className="handover-reason">{handoverReason(file)}</p>
                           <div className="successor">
                             <p className="successor-line">
-                              <span className="successor-label">Suggested successor:</span>{' '}
-                              <strong className={file.successor === null ? 'no-successor' : undefined}>
-                                {file.successor === null
-                                  ? 'No clear successor'
-                                  : file.successor.author}
-                              </strong>
+                              {file.successor === null ? (
+                                <strong className="no-successor">No backup yet</strong>
+                              ) : (
+                                <>
+                                  <span className="successor-label">Who can learn it:</span>{' '}
+                                  <strong>{file.successor.author}</strong>
+                                </>
+                              )}
                             </p>
                             <p className="successor-reason">{successorReason(file)}</p>
                           </div>
