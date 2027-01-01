@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { analyzeRepository } from './api';
 import type { FileOwnership } from './api';
+import { commitCountLabel, handoverFiles, handoverReason, mainAuthors } from './handover';
 import { formatShare, summarizeFlagged } from './summary';
 
 export default function App() {
@@ -10,12 +11,14 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const [selectedAuthor, setSelectedAuthor] = useState('');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
     setError(null);
     setFiles(null);
+    setSelectedAuthor('');
 
     try {
       const rows = await analyzeRepository(url);
@@ -32,6 +35,11 @@ export default function App() {
   // Filtering keeps that order, so we never sort here.
   const visibleFiles =
     files === null ? [] : onlyFlagged ? files.filter((file) => file.flagged) : files;
+
+  const authors = files === null ? [] : mainAuthors(files);
+  // Flagged files for the chosen person, most commits first. This is separate
+  // from the main table, which always keeps the server's order.
+  const leavingFiles = files === null ? [] : handoverFiles(files, selectedAuthor);
 
   return (
     <main className="page">
@@ -102,6 +110,50 @@ export default function App() {
                   </div>
                 )}
               </div>
+
+              {summary.flagged > 0 && (
+                <section className="handover" aria-labelledby="handover-title">
+                  <h2 id="handover-title">What if this person leaves?</h2>
+                  <div className="handover-control">
+                    <label htmlFor="leaving-author">Choose a main author</label>
+                    <select
+                      id="leaving-author"
+                      value={selectedAuthor}
+                      onChange={(event) => setSelectedAuthor(event.target.value)}
+                    >
+                      <option value="">Select a person…</option>
+                      {authors.map((author) => (
+                        <option key={author} value={author}>
+                          {author}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {selectedAuthor === '' ? (
+                    <p className="handover-hint">
+                      Pick a person to see only flagged files where they are the main author,
+                      most-changed first.
+                    </p>
+                  ) : leavingFiles.length === 0 ? (
+                    <p className="notice empty handover-empty">
+                      No flagged files where {selectedAuthor} is the main author.
+                    </p>
+                  ) : (
+                    <ol className="handover-list">
+                      {leavingFiles.map((file) => (
+                        <li key={file.path}>
+                          <div className="handover-item-head">
+                            <span className="file-path">{file.path}</span>
+                            <span className="commit-pill">{commitCountLabel(file.commitCount)}</span>
+                          </div>
+                          <p className="handover-reason">{handoverReason(file)}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </section>
+              )}
 
               <label className="filter">
                 <input

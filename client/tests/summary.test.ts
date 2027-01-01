@@ -7,6 +7,7 @@ function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnersh
     mainAuthor: 'Ada Lovelace',
     share: 1,
     flagged: false,
+    commitCount: 1,
     otherAuthors: [],
     ...overrides,
   };

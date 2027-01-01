@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import type { FileOwnership } from '../src/api';
+import {
+  commitCountLabel,
+  handoverFiles,
+  handoverReason,
+  mainAuthors,
+} from '../src/handover';
+
+function file(overrides: Partial<FileOwnership> & { path: string }): FileOwnership {
+  return {
+    mainAuthor: 'Ada Lovelace',
+    share: 1,
+    flagged: true,
+    commitCount: 1,
+    otherAuthors: [],
+    ...overrides,
+  };
+}
+
+describe('mainAuthors', () => {
+  it('lists each main author once, in plain A-Z order', () => {
+    const files = [
+      file({ path: 'a.ts', mainAuthor: 'Grace Hopper' }),
+      file({ path: 'b.ts', mainAuthor: 'Ada Lovelace' }),
+      file({ path: 'c.ts', mainAuthor: 'Alan Turing' }),
+      file({ path: 'd.ts', mainAuthor: 'Grace Hopper' }),
+    ];
+
+    expect(mainAuthors(files)).toEqual(['Ada Lovelace', 'Alan Turing', 'Grace Hopper']);
+  });
+
+  it('does not add authors who only appear as other authors', () => {
+    const files = [
+      file({
+        path: 'a.ts',
+        mainAuthor: 'Ada Lovelace',
+        otherAuthors: [
+          { author: 'Grace Hopper', share: 0.1 },
+          { author: 'Alan Turing', share: 0.1 },
+        ],
+      }),
+    ];
+
+    expect(mainAuthors(files)).toEqual(['Ada Lovelace']);
+  });
+
+  it('returns an empty list for no files', () => {
+    expect(mainAuthors([])).toEqual([]);
+  });
+});
+
+describe('handoverFiles', () => {
+  const files = [
+    // Server order: flagged first, then main share high to low, then path.
+    file({ path: 'src/app.ts', mainAuthor: 'Ada Lovelace', share: 0.9, commitCount: 2 }),
+    file({ path: 'src/server.ts', mainAuthor: 'Ada Lovelace', share: 0.85, commitCount: 5 }),
+    file({ path: 'src/old.ts', mainAuthor: 'Ada Lovelace', share: 0.75, flagged: false, commitCount: 99 }),
+    file({ path: 'src/util.ts', mainAuthor: 'Ada Lovelace', share: 0.8, commitCount: 5 }),
+    file({ path: 'docs/readme.md', mainAuthor: 'Grace Hopper', share: 1, commitCount: 8 }),
+    file({ path: 'docs/guide.md', mainAuthor: 'Ada Lovelace', share: 0.82, commitCount: 1 }),
+  ];
+
+  it('keeps only flagged files where the chosen person is the main author', () => {
+    const result = handoverFiles(files, 'Ada Lovelace');
+
+    expect(result.map((entry) => entry.path)).toEqual([
+      'src/server.ts',
+      'src/util.ts',
+      'src/app.ts',
+      'docs/guide.md',
+    ]);
+  });
+
+  it('ranks files by commit count, most first', () => {
+    const result = handoverFiles(files, 'Ada Lovelace');
+
+    expect(result.map((entry) => entry.commitCount)).toEqual([5, 5, 2, 1]);
+  });
+
+  it('keeps the server order when two files have the same commit count', () => {
+    // src/server.ts (share 0.85) comes before src/util.ts (share 0.8) on the server.
+    const result = handoverFiles(files, 'Ada Lovelace');
+
+    expect(result.slice(0, 2).map((entry) => entry.path)).toEqual([
+      'src/server.ts',
+      'src/util.ts',
+    ]);
+  });
+
+  it('never includes unflagged files, even when they have many commits', () => {
+    const result = handoverFiles(files, 'Ada Lovelace');
+
+    expect(result.map((entry) => entry.path)).not.toContain('src/old.ts');
+    expect(result.every((entry) => entry.flagged)).toBe(true);
+  });
+
+  it('never includes flagged files owned mainly by someone else', () => {
+    const result = handoverFiles(files, 'Ada Lovelace');
+
+    expect(result.map((entry) => entry.path)).not.toContain('docs/readme.md');
+  });
+
+  it('returns an empty list when the person has no flagged files', () => {
+    const withUnflaggedOnly = [
+      file({ path: 'shared.ts', mainAuthor: 'Grace Hopper', flagged: false, share: 0.5 }),
+    ];
+
+    expect(handoverFiles(withUnflaggedOnly, 'Grace Hopper')).toEqual([]);
+    expect(handoverFiles(files, 'Alan Turing')).toEqual([]);
+    expect(handoverFiles(files, '')).toEqual([]);
+  });
+
+  it('does not change the order of the original list', () => {
+    const original = files.map((entry) => entry.path);
+    handoverFiles(files, 'Ada Lovelace');
+
+    expect(files.map((entry) => entry.path)).toEqual(original);
+  });
+});
+
+describe('handoverReason', () => {
+  it('states the main author share using the same truncated percentage', () => {
+    expect(handoverReason(file({ path: 'a.ts', share: 0.8 }))).toBe(
+      'Main author of 80.0% of counted lines.',
+    );
+    expect(handoverReason(file({ path: 'b.ts', share: 1 }))).toBe(
+      'Main author of 100.0% of counted lines.',
+    );
+    expect(handoverReason(file({ path: 'c.ts', share: 6 / 7 }))).toBe(
+      'Main author of 85.7% of counted lines.',
+    );
+  });
+
+  it('never rounds 79.9% up to 80% in the reason', () => {
+    expect(handoverReason(file({ path: 'd.ts', share: 0.799, flagged: false }))).toBe(
+      'Main author of 79.9% of counted lines.',
+    );
+  });
+});
+
+describe('commitCountLabel', () => {
+  it.each([
+    [0, '0 commits'],
+    [1, '1 commit'],
+    [2, '2 commits'],
+    [17, '17 commits'],
+  ])('shows %i as "%s"', (count, expected) => {
+    expect(commitCountLabel(count)).toBe(expected);
+  });
+});

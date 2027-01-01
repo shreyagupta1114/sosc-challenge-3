@@ -25,6 +25,8 @@ export type FileOwnership = {
   share: number;
   /** True when the main author's share is 0.8 (80%) or more. */
   flagged: boolean;
+  /** How many commits changed this file with counted lines (all authors). */
+  commitCount: number;
   /** Everyone else who changed the file, highest share first. */
   otherAuthors: AuthorShare[];
 };
@@ -65,7 +67,13 @@ export function calculateOwnership(files: string[], commits: Commit[]): FileOwne
   // counts: file path -> (author -> number of changed lines)
   const counts = new Map<string, Map<string, number>>();
 
+  // commitCounts: file path -> how many commits changed it with counted lines
+  const commitCounts = new Map<string, number>();
+
   for (const commit of commits) {
+    // Count each file at most once per commit.
+    const countedInThisCommit = new Set<string>();
+
     for (const file of commit.files) {
       // Binary files are shown as "-" in git numstat and have no line counts.
       if (file.binary) continue;
@@ -80,6 +88,11 @@ export function calculateOwnership(files: string[], commits: Commit[]): FileOwne
       // change). Those don't count towards anyone's share.
       const lines = file.added + file.deleted;
       if (lines === 0) continue;
+
+      if (!countedInThisCommit.has(file.path)) {
+        countedInThisCommit.add(file.path);
+        commitCounts.set(file.path, (commitCounts.get(file.path) ?? 0) + 1);
+      }
 
       let byAuthor = counts.get(file.path);
       if (!byAuthor) {
@@ -110,6 +123,7 @@ export function calculateOwnership(files: string[], commits: Commit[]): FileOwne
       // "share >= 0.8" checked with whole numbers, without rounding:
       // main.lines / total >= 4/5  is the same as  main.lines * 5 >= total * 4.
       flagged: main.lines * 5 >= total * 4,
+      commitCount: commitCounts.get(filePath) ?? 0,
       otherAuthors: authors.slice(1).map((author) => ({
         author: author.author,
         share: author.lines / total,

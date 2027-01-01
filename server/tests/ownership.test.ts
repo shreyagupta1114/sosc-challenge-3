@@ -30,6 +30,7 @@ describe('calculateOwnership', () => {
         mainAuthor: ADA,
         share: 1,
         flagged: true,
+        commitCount: 1,
         otherAuthors: [],
       },
     ]);
@@ -53,6 +54,7 @@ describe('calculateOwnership', () => {
         mainAuthor: ADA,
         share: 0.6,
         flagged: false,
+        commitCount: 4,
         otherAuthors: [
           { author: GRACE, share: 0.3 },
           { author: ALAN, share: 0.1 },
@@ -78,6 +80,7 @@ describe('calculateOwnership', () => {
         mainAuthor: ADA,
         share: 0.8,
         flagged: true,
+        commitCount: 3,
         otherAuthors: [
           // Both have 10%, so alphabetical order decides.
           { author: ALAN, share: 0.1 },
@@ -131,6 +134,7 @@ describe('calculateOwnership', () => {
         mainAuthor: ADA,
         share: 0.5,
         flagged: false,
+        commitCount: 2,
         otherAuthors: [{ author: GRACE, share: 0.5 }],
       });
     });
@@ -151,6 +155,71 @@ describe('calculateOwnership', () => {
         { author: ALAN, share: 0.2 },
         { author: GRACE, share: 0.2 },
       ]);
+    });
+  });
+
+  describe('commit counts', () => {
+    it('counts every counted commit that changed a file, for all authors', () => {
+      const result = calculateOwnership(
+        ['src/app.ts', 'docs/guide.md'],
+        [
+          // One commit can count for more than one file.
+          commit(ADA, change('src/app.ts', 4), change('docs/guide.md', 1)),
+          // Several commits by the same author each count.
+          commit(ADA, change('src/app.ts', 2)),
+          commit(GRACE, change('src/app.ts', 1)),
+          commit(ALAN, change('src/app.ts', 1)),
+        ],
+      );
+
+      const app = result.find((file) => file.path === 'src/app.ts');
+      const guide = result.find((file) => file.path === 'docs/guide.md');
+      expect(app?.commitCount).toBe(4);
+      expect(app?.mainAuthor).toBe(ADA);
+      expect(guide?.commitCount).toBe(1);
+    });
+
+    it('counts only changes that are counted for ownership', () => {
+      const result = calculateOwnership(
+        ['data.bin', 'src/app.ts', 'empty.ts'],
+        [
+          // Binary and 0/0 changes do not count toward app.ts or data.bin.
+          commit(ADA, change('data.bin', 0, 0, true), change('src/app.ts', 2), change('empty.ts', 0, 0)),
+          // Grace's text change to data.bin counts; her empty app.ts change does not.
+          commit(GRACE, change('data.bin', 4), change('src/app.ts', 0, 0)),
+          commit(ADA, change('src/app.ts', 1)),
+        ],
+      );
+
+      expect(result.map((file) => [file.path, file.commitCount])).toEqual([
+        ['data.bin', 1],
+        ['src/app.ts', 2],
+      ]);
+    });
+
+    it('counts a file only once in a single commit, even if git lists it twice', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [commit(ADA, change('app.ts', 2), change('app.ts', 3))],
+      );
+
+      expect(result[0].commitCount).toBe(1);
+      expect(result[0].share).toBe(1);
+    });
+
+    it('does not count commits that only touch deleted or lock files', () => {
+      const result = calculateOwnership(
+        ['app.ts'],
+        [
+          commit(ADA, change('app.ts', 1)),
+          commit(GRACE, change('old.ts', 50)),
+          commit(GRACE, change('package-lock.json', 500)),
+        ],
+      );
+
+      expect(result).toHaveLength(1);
+      expect(result[0].commitCount).toBe(1);
+      expect(result[0].mainAuthor).toBe(ADA);
     });
   });
 
@@ -184,6 +253,7 @@ describe('calculateOwnership', () => {
         mainAuthor: GRACE,
         share: 1,
         flagged: true,
+        commitCount: 1, // only Grace's text change counted; Ada's binary one did not
         otherAuthors: [],
       });
       expect(result.find((file) => file.path === 'app.ts')?.mainAuthor).toBe(ADA);

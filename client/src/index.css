@@ -183,6 +183,105 @@ body {
   color: #8a4b08;
 }
 
+/* "What if this person leaves?" */
+
+.handover {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid #dde3ec;
+  border-radius: 10px;
+}
+
+.handover h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.handover-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+.handover-control label {
+  font-weight: 600;
+}
+
+.handover-control select {
+  min-width: 240px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #cbd2d9;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.handover-control select:focus-visible {
+  outline: 2px solid #2f6fed;
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.handover-hint {
+  margin: 12px 0 0;
+  color: #52606d;
+  font-size: 0.92rem;
+}
+
+.handover-empty {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+}
+
+.handover-list {
+  margin: 14px 0 0;
+  padding-left: 24px;
+}
+
+.handover-list li {
+  padding: 10px 0 10px 4px;
+}
+
+.handover-list li + li {
+  border-top: 1px solid #eef1f6;
+}
+
+.handover-list li::marker {
+  color: #8a4b08;
+  font-weight: 700;
+}
+
+.handover-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.commit-pill {
+  flex: none;
+  padding: 1px 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334e68;
+  background: #e8edf5;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.handover-reason {
+  margin: 4px 0 0;
+  color: #52606d;
+  font-size: 0.9rem;
+}
+
 .filter {
   display: inline-flex;
   align-items: center;

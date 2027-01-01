@@ -16,6 +16,8 @@ export type FileOwnership = {
   share: number;
   /** True when the main author has 80% or more of the counted lines. */
   flagged: boolean;
+  /** How many commits changed this file with counted lines (all authors). */
+  commitCount: number;
   otherAuthors: AuthorShare[];
 };
 

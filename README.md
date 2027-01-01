@@ -27,6 +27,9 @@ and listed first.
   files are highlighted, get a "Flagged" badge, and are listed first.
 - A summary above the table: how many files are flagged out of the total, and
   how many flagged files each main author has.
+- A **"What if this person leaves?"** panel: pick a main author to see only
+  flagged files where that person is the main author, ranked by how many
+  commits changed each file (most first), with a short reason for each file.
 - A **"Show only flagged files"** checkbox to filter the table.
 - Clear messages for: invalid link, repository not found or private, repository
   too large, taking too long, no commits yet, and unexpected server errors.
@@ -45,7 +48,9 @@ client/                        React + TypeScript + Vite
   src/App.tsx                  form, loading/error states, summary, filter, table
   src/api.ts                   calls POST /api/analyze, holds the result types
   src/summary.ts               percentage display and flagged-file summary
+  src/handover.ts              authors, handover ranking and handover reasons
   tests/summary.test.ts
+  tests/handover.test.ts
 
 server/                        Node.js + Express + TypeScript
   src/index.ts                 starts the server on port 3001
@@ -104,7 +109,7 @@ npm test          # link validation, git runner, log parser, ownership, API rout
 npm run typecheck
 
 cd ../client
-npm test          # percentage formatting and summary counting
+npm test          # percentage formatting, summary counting, handover ranking
 npm run build     # type-checks and builds the production site
 ```
 
@@ -153,7 +158,9 @@ need neither network access nor real cloning.
    - skip **lock files** (see below),
    - skip changes with `added + deleted = 0`.
    Each remaining change adds `added + deleted` to that author's total for
-   that file, summed over all their commits in the history.
+   that file, summed over all their commits in the history. At the same time,
+   the tool counts how many commits changed the file (all authors together),
+   using only the same counted changes. A file counts at most once per commit.
 9. **Share and flag.** For each file with at least one counted line:
    - `share = author's lines / all counted lines for the file`,
    - the **main author** is the author with the most lines; if two tie, the
@@ -175,6 +182,15 @@ need neither network access nor real cloning.
 shows as `79.9%`; 0.7999 also shows as `79.9%`, never `80.0%`. Only the
 server's exact flag decides whether a row is flagged and highlighted.
 
+**The "What if this person leaves?" list.** The dropdown lists every main
+author in the results A–Z. Choosing one shows only the flagged files where
+that person is the main author (if they have none, the page says so). Those
+files are ranked by `commitCount`, highest first, because often-changed files
+are usually the most urgent to hand over. Files with the same commit count
+keep the server's order (higher share first, then path A–Z). Each entry shows
+the number of commits and a short reason: `Main author of 80.0% of counted
+lines.` The main table is not re-sorted and still keeps the server's order.
+
 ### Worked example
 
 History for `src/app.ts`: Ada added 6 and deleted 1 lines, then added 4 and
@@ -187,7 +203,7 @@ A file changed only by one person has a share of 1 (100%) and is flagged.
 
 `POST /api/analyze` with body `{ "url": "https://github.com/owner/repo" }`.
 
-Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "otherAuthors": [{ "author", "share" }] } ] }`
+Success (`200`): `{ "files": [ { "path", "mainAuthor", "share", "flagged", "commitCount", "otherAuthors": [{ "author", "share" }] } ] }`
 
 Errors always have the shape `{ "message": "..." }`:
 
@@ -209,6 +225,12 @@ Errors always have the shape `{ "message": "..." }`:
 - **Lines changed is a rough measure of knowledge.** An 80% share comes from
   added + deleted line counts; it does not prove that one person understands
   the file, and a big reformat or generated edit counts fully.
+- **Commit count is a rough measure of activity too.** `commitCount` counts
+  non-bot commits that made at least one counted text change to the file.
+  Binary-only changes, lock files, mode-only changes (0 lines added and 0
+  deleted), and commits that only touch other files do not add to it. A file
+  touched often is ranked higher in the handover list, but that does not prove
+  it is harder to hand over.
 - **Very small files can show 100% ownership.** A file where one person made
   the only one or two line changes gets a 100% share and is flagged. Treat
   flagged files with very few counted lines with judgment.

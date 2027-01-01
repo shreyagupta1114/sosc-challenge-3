@@ -103,6 +103,7 @@ describe('POST /api/analyze', () => {
           mainAuthor: 'Ada Lovelace',
           share: 0.8, // (3+1) out of (3+1) + 1
           flagged: true,
+          commitCount: 2, // Ada's commit and Grace's commit; the bot commit is skipped
           otherAuthors: [{ author: 'Grace Hopper', share: 0.2 }],
         },
       ],
