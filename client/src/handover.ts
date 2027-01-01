@@ -72,6 +72,24 @@ export function backupStatus(file: FileOwnership): BackupStatus {
   return { level: 'possible', label: 'Possible backup' };
 }
 
+/**
+ * Plain text handover plan for one person: their flagged files in handover
+ * order, each with its backup status and suggested person (or none).
+ * Returns an empty string when there are no files to copy.
+ */
+export function handoverPlanText(author: string, files: FileOwnership[]): string {
+  const ranked = handoverFiles(files, author);
+  if (ranked.length === 0) return '';
+
+  const items = ranked.map((file, index) => {
+    const status = backupStatus(file);
+    const person = file.successor === null ? 'none' : file.successor.author;
+    return `${index + 1}. ${file.path}\n   Status: ${status.label}\n   Suggested person: ${person}`;
+  });
+
+  return `Handover plan for ${author}\n\n${items.join('\n\n')}`;
+}
+
 /** Folder described in the fallback reason; root files say "the root folder". */
 function folderSource(filePath: string): string {
   const slash = filePath.lastIndexOf('/');

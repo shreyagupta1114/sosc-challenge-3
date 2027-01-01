@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { analyzeRepository } from './api';
 import type { FileOwnership } from './api';
@@ -6,6 +6,7 @@ import {
   backupStatus,
   commitCountLabel,
   handoverFiles,
+  handoverPlanText,
   mainAuthors,
   START_FILE_LIMIT,
   startHeading,
@@ -14,6 +15,10 @@ import {
 import { pageFromHash } from './routing';
 import type { Page } from './routing';
 import { formatShare, summarizeFlagged, topFlaggedAuthor } from './summary';
+
+export const SAMPLE_REPO_URL = 'https://github.com/githubtraining/hellogitworld';
+
+type CopyStatus = 'idle' | 'copied' | 'error';
 
 function HandoverRow({ file }: { file: FileOwnership }) {
   const status = backupStatus(file);
@@ -49,6 +54,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [selectedAuthor, setSelectedAuthor] = useState('');
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
+  const copyTimer = useRef<number | null>(null);
 
   useEffect(() => {
     function handleHashChange() {
@@ -59,21 +66,76 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  function resetCopy() {
+    if (copyTimer.current !== null) {
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+    setCopyStatus('idle');
+  }
+
+  async function runAnalysis(repoUrl: string) {
     setLoading(true);
     setError(null);
     setFiles(null);
     setSelectedAuthor('');
+    setOnlyFlagged(false);
+    resetCopy();
 
     try {
-      const rows = await analyzeRepository(url);
+      const rows = await analyzeRepository(repoUrl);
       setFiles(rows);
       setSelectedAuthor(topFlaggedAuthor(rows));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    void runAnalysis(url);
+  }
+
+  function handleSampleRepo() {
+    if (loading) return;
+    setUrl(SAMPLE_REPO_URL);
+    void runAnalysis(SAMPLE_REPO_URL);
+  }
+
+  function handleAuthorChange(author: string) {
+    resetCopy();
+    setSelectedAuthor(author);
+  }
+
+  async function handleCopy() {
+    if (files === null || selectedAuthor === '') return;
+    const plan = handoverPlanText(selectedAuthor, files);
+    if (plan === '') return;
+
+    if (copyTimer.current !== null) {
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = null;
+    }
+    setCopyStatus('idle');
+
+    try {
+      await navigator.clipboard.writeText(plan);
+      setCopyStatus('copied');
+      copyTimer.current = window.setTimeout(() => {
+        setCopyStatus('idle');
+        copyTimer.current = null;
+      }, 2000);
+    } catch {
+      setCopyStatus('error');
     }
   }
 
@@ -89,6 +151,12 @@ export default function App() {
   const leavingFiles = files === null ? [] : handoverFiles(files, selectedAuthor);
   const topFiles = leavingFiles.slice(0, START_FILE_LIMIT);
   const restFiles = leavingFiles.slice(START_FILE_LIMIT);
+  const copyLabel =
+    copyStatus === 'copied'
+      ? 'Copied'
+      : copyStatus === 'error'
+        ? 'Could not copy'
+        : 'Copy handover plan';
 
   if (page === 'landing') {
     return (
@@ -98,24 +166,76 @@ export default function App() {
             HandoverGit
           </a>
           <a className="btn btn-small" href="#analyze">
-            Try it
+            Check your repo
           </a>
         </header>
 
         <section className="landing-hero" aria-labelledby="landing-heading">
-          <h1 id="landing-heading">
-            Find what only one person knows,{' '}
-            <span className="heading-accent">before they leave.</span>
-          </h1>
-          <p className="hero-line">
-            See which parts of a club project depend on one person, before they graduate or get
-            busy.
-          </p>
-          <div className="hero-actions">
-            <a className="btn btn-large" href="#analyze">
-              Try it
-            </a>
+          <div className="hero-copy">
+            <h1 id="landing-heading">
+              Find what only one person knows,{' '}
+              <span className="heading-accent">before they leave.</span>
+            </h1>
+            <p className="hero-line">
+              See which parts of a club project depend on one person, before they graduate or get
+              busy.
+            </p>
+            <div className="hero-actions">
+              <a className="btn btn-large" href="#analyze">
+                Check your repo
+              </a>
+            </div>
           </div>
+
+          <aside className="hero-preview" aria-label="Example handover plan">
+            <div className="preview-head">
+              <span className="preview-tag">Example</span>
+              <span className="preview-note">Handover plan for Priya Shah</span>
+            </div>
+            <ul className="preview-rows">
+              <li className="preview-row">
+                <div className="preview-row-top">
+                  <span className="file-path">src/events/checkin.ts</span>
+                  <span className="preview-percent">100.0%</span>
+                </div>
+                <span className="preview-bar" aria-hidden="true">
+                  <span className="preview-bar-fill" style={{ width: '100%' }} />
+                </span>
+                <div className="preview-row-meta">
+                  <span className="commit-count">12 commits</span>
+                  <span className="backup-label backup-possible">Possible backup</span>
+                  <span className="backup-person">Jordan Lee</span>
+                </div>
+              </li>
+              <li className="preview-row">
+                <div className="preview-row-top">
+                  <span className="file-path">src/api/attendance.ts</span>
+                  <span className="preview-percent">84.0%</span>
+                </div>
+                <span className="preview-bar" aria-hidden="true">
+                  <span className="preview-bar-fill" style={{ width: '84%' }} />
+                </span>
+                <div className="preview-row-meta">
+                  <span className="commit-count">7 commits</span>
+                  <span className="backup-label backup-weak">Weak backup</span>
+                  <span className="backup-person">Marco Ruiz</span>
+                </div>
+              </li>
+              <li className="preview-row">
+                <div className="preview-row-top">
+                  <span className="file-path">scripts/deploy.sh</span>
+                  <span className="preview-percent">92.0%</span>
+                </div>
+                <span className="preview-bar" aria-hidden="true">
+                  <span className="preview-bar-fill" style={{ width: '92%' }} />
+                </span>
+                <div className="preview-row-meta">
+                  <span className="commit-count">4 commits</span>
+                  <span className="backup-label backup-none">No backup yet</span>
+                </div>
+              </li>
+            </ul>
+          </aside>
         </section>
 
         <section className="feature-grid" aria-label="What HandoverGit shows you">
@@ -185,12 +305,22 @@ export default function App() {
             {loading ? 'Analyzing…' : 'Analyze'}
           </button>
         </div>
+        <div className="form-helper">
+          <button
+            type="button"
+            className="sample-button"
+            onClick={handleSampleRepo}
+            disabled={loading}
+          >
+            Try a sample repo
+          </button>
+        </div>
       </form>
 
       {loading && (
         <p className="notice loading" role="status">
           <span className="spinner" aria-hidden="true" />
-          Analyzing the repository… this can take a few seconds.
+          Cloning and reading the Git history. This can take a minute.
         </p>
       )}
 
@@ -237,7 +367,7 @@ export default function App() {
                     <select
                       id="leaving-author"
                       value={selectedAuthor}
-                      onChange={(event) => setSelectedAuthor(event.target.value)}
+                      onChange={(event) => handleAuthorChange(event.target.value)}
                     >
                       {authors.map((author) => (
                         <option key={author} value={author}>
@@ -253,7 +383,17 @@ export default function App() {
                     </p>
                   ) : (
                     <>
-                      <h3 className="start-heading">{startHeading(topFiles.length)}</h3>
+                      <div className="start-bar">
+                        <h3 className="start-heading">{startHeading(topFiles.length)}</h3>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => void handleCopy()}
+                          aria-live="polite"
+                        >
+                          {copyLabel}
+                        </button>
+                      </div>
                       <ol className="handover-rows">
                         {topFiles.map((file) => (
                           <HandoverRow key={file.path} file={file} />

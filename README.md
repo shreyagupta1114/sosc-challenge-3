@@ -18,18 +18,21 @@ and listed first.
 ## Features
 
 - Two views in one React app, selected by the URL hash with no router library:
-  the landing view at `/` and the analyzer at `/#analyze`. **Try it** links go
-  to `#analyze`, the analyzer has a **Back** link, and the browser Back button
-  works. Analysis results stay in memory when going back to the landing view
-  and returning to `#analyze`.
-- The landing view has a top bar with **HandoverGit** and **Try it**, a large
-  heading "Find what only one person knows, before they leave.", a short line
-  below it, a large **Try it** button, and four cards: the problem, find risky
-  files, what if they leave?, and who can learn it. The cards sit in a 2×2 grid
-  on desktop and one column on mobile.
-- Paste a link and click **Analyze**. Only links of the form
-  `https://github.com/owner/repo` are accepted (a trailing `/` and/or `.git`
-  are allowed).
+  the landing view at `/` and the analyzer at `/#analyze`. **Check your repo**
+  links go to `#analyze`, the analyzer has a **Back** link, and the browser Back
+  button works. Analysis results stay in memory when going back to the landing
+  view and returning to `#analyze`.
+- The landing view has a top bar with **HandoverGit** and **Check your repo**, a
+  large heading "Find what only one person knows, before they leave.", a short
+  line below it, a large **Check your repo** button, and four cards: the
+  problem, find risky files, what if they leave?, and who can learn it. Beside
+  the headline is a small static preview clearly labelled **Example**, with
+  made-up names and the three backup labels. The cards sit in a 2×2 grid on
+  desktop and one column on mobile.
+- Paste a link and click **Analyze**, or click **Try a sample repo** under the
+  input to analyze `https://github.com/githubtraining/hellogitworld` straight
+  away. Only links of the form `https://github.com/owner/repo` are accepted (a
+  trailing `/` and/or `.git` are allowed).
 - The server clones the repository's **full history** into a unique temporary
   folder, reads its file list and log, then always deletes the folder again,
   whether the analysis succeeds or fails.
@@ -41,12 +44,16 @@ and listed first.
   commit count, and a coloured backup label with the suggested person — red
   "No backup yet", amber "Weak backup", or green "Possible backup". The
   remaining files and the full table are in collapsed sections.
+- **Copy handover plan** in the handover panel copies the selected person's
+  ranked flagged files, their backup status, and the suggested person (or none)
+  as plain text, then shows **Copied**.
 - The full ownership table has **file, main author, share, other authors**.
   Flagged files are highlighted, get a "Flagged" badge, and are listed first.
   A **"Show only flagged files"** checkbox filters it.
 - Clear messages for: invalid link, repository not found or private, repository
   too large, taking too long, no commits yet, and unexpected server errors.
-- Loading state while the repository is being analyzed.
+- Loading state with a spinner and the message "Cloning and reading the Git
+  history. This can take a minute."
 - Nothing is stored: there is no database and no accounts.
 
 ## Built with
@@ -113,11 +120,14 @@ Open http://localhost:5173. The Vite dev server forwards every `/api/...`
 request to the Express server on port 3001.
 
 **3. Use it:** open http://localhost:5173 to see the landing view. Press
-**Try it** to go to the analyzer at `http://localhost:5173/#analyze`. Paste a
-public repository link, for example `https://github.com/octocat/Hello-World`,
-and click **Analyze**. Cloning takes a few seconds depending on the
-repository's size. The **Back** link or the browser Back button returns to the
-landing view; press **Try it** again to come back to the same results.
+**Check your repo** to go to the analyzer at `http://localhost:5173/#analyze`.
+Paste a public repository link, for example
+`https://github.com/octocat/Hello-World`, and click **Analyze**, or press
+**Try a sample repo** to analyze
+`https://github.com/githubtraining/hellogitworld` straight away. Cloning takes
+a few seconds depending on the repository's size. The **Back** link or the
+browser Back button returns to the landing view; press **Check your repo**
+again to come back to the same results.
 
 ### Tests and builds
 
@@ -216,6 +226,13 @@ the suggested person. The remaining files are in a collapsed
 `Show remaining N files` section, and the full table is in a collapsed
 `Show full table` section. The main table is not re-sorted and still keeps the
 server's order.
+
+**Copy handover plan.** The button at the top of the handover list copies all
+of that person's flagged files (not only the first five), in the same handover
+order, as plain text. Each file includes its backup status and suggested
+person, or `none` when there is no successor. After a successful copy the
+button shows `Copied` for a couple of seconds; if the browser blocks clipboard
+access it shows `Could not copy`.
 
 **Backup labels and suggested successors.** Every row either suggests a person
 who could learn the file or says there is no backup yet:

@@ -4,6 +4,7 @@ import {
   backupStatus,
   commitCountLabel,
   handoverFiles,
+  handoverPlanText,
   handoverReason,
   mainAuthors,
   startHeading,
@@ -120,6 +121,42 @@ describe('handoverFiles', () => {
     handoverFiles(files, 'Ada Lovelace');
 
     expect(files.map((entry) => entry.path)).toEqual(original);
+  });
+});
+
+describe('handoverPlanText', () => {
+  const files = [
+    file({ path: 'src/app.ts', commitCount: 2, successor: { author: 'Grace Hopper', source: 'file', changedLines: 12 } }),
+    file({ path: 'src/server.ts', commitCount: 5, successor: { author: 'Alan Turing', source: 'folder', changedLines: 20 } }),
+    file({ path: 'src/legacy.ts', commitCount: 1, successor: null }),
+    file({ path: 'src/old.ts', flagged: false, share: 0.75, commitCount: 99 }),
+    file({ path: 'docs/readme.md', mainAuthor: 'Grace Hopper', commitCount: 8, successor: null }),
+  ];
+
+  it('lists the ranked files with their status and suggested person', () => {
+    expect(handoverPlanText('Ada Lovelace', files)).toBe(
+      [
+        'Handover plan for Ada Lovelace',
+        '',
+        '1. src/server.ts',
+        '   Status: Weak backup',
+        '   Suggested person: Alan Turing',
+        '',
+        '2. src/app.ts',
+        '   Status: Possible backup',
+        '   Suggested person: Grace Hopper',
+        '',
+        '3. src/legacy.ts',
+        '   Status: No backup yet',
+        '   Suggested person: none',
+      ].join('\n'),
+    );
+  });
+
+  it('returns an empty string when there are no flagged files to copy', () => {
+    expect(handoverPlanText('', files)).toBe('');
+    expect(handoverPlanText('Nobody', files)).toBe('');
+    expect(handoverPlanText('Ada Lovelace', [])).toBe('');
   });
 });
 
