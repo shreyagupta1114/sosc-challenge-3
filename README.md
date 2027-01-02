@@ -37,6 +37,8 @@ cd client && npm install && npm run dev
 
 Open http://localhost:5173. The API runs on port 3001.
 
+For production, run `npm install && npm run build` at the repo root, then `npm start` and open http://localhost:3001. The same Express server serves the built site and `/api`. The included `render.yaml` deploys this single Node web service on Render.
+
 ## Run tests
 From the repo root, run `cd server && npm test && npm run typecheck`, then `cd ../client && npm test && npm run build`. Server tests use fake Git calls and need no network.
 

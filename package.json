@@ -1,0 +1,13 @@
+{
+  "name": "handovergit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Find files that depend on one person before they leave.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "npm --prefix client ci --include=dev && npm --prefix client run build && npm --prefix server ci --include=dev && npm --prefix server run build",
+    "start": "npm --prefix server start"
+  }
+}
